@@ -74,7 +74,7 @@ void adjust_choice(int pct, struct adv_choice *choice);
 
 bool dai_choose_role_unit(struct ai_type *ait, struct player *pplayer,
                           struct city *pcity, struct adv_choice *choice,
-                          enum choice_type type, int role, int want,
+                          enum choice_type type, int role, adv_want want,
                           bool need_boat);
 void dai_build_adv_override(struct ai_type *ait, struct city *pcity,
                             struct adv_choice *choice);

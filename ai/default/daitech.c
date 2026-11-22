@@ -521,7 +521,8 @@ struct unit_type *dai_wants_defender_against(struct ai_type *ait,
   cheapest to research "next" unit up the "chain".
 **************************************************************************/
 struct unit_type *dai_wants_role_unit(struct ai_type *ait, struct player *pplayer,
-                                      struct city *pcity, int role, int want)
+                                      struct city *pcity, int role,
+                                      adv_want want)
 {
   struct research *presearch = research_get(pplayer);
   int i, n;
@@ -601,7 +602,7 @@ struct unit_type *dai_wants_role_unit(struct ai_type *ait, struct player *pplaye
     }
     plr_data->tech_want[advance_index(best_tech)] += want;
     TECH_LOG(ait, LOG_DEBUG, pplayer, best_tech,
-             "+ %d for %s by role",
+             "+ " ADV_WANT_PRINTF " for %s by role",
              want,
              utype_rule_name(best_unit));
   }
