@@ -8507,7 +8507,7 @@ static void send_ruleset_techs(struct conn_list *dest)
                       : advance_count();
 
     packet.flags = a->flags;
-    packet.cost = a->cost;
+    packet.cost = (float) a->cost;
     packet.num_reqs = a->num_reqs;
     PACKET_STRVEC_INSERT(packet.helptext, a->helptext);
 

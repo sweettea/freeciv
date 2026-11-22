@@ -150,10 +150,10 @@ void send_spaceship_info(struct player *src, struct conn_list *dest)
       info.launch_year = ship->launch_year;
       info.population = ship->population;
       info.mass = ship->mass;
-      info.support_rate = ship->support_rate;
-      info.energy_rate = ship->energy_rate;
-      info.success_rate = ship->success_rate;
-      info.travel_time = ship->travel_time;
+      info.support_rate = (float) ship->support_rate;
+      info.energy_rate = (float) ship->energy_rate;
+      info.success_rate = (float) ship->success_rate;
+      info.travel_time = (float) ship->travel_time;
       info.structure = ship->structure;
 
       lsend_packet_spaceship_info(dest, &info);

@@ -1420,7 +1420,7 @@ static void begin_phase(bool is_new_phase)
   sanity_check();
 
   game.tinfo.last_turn_change_time = (float)game.server.turn_change_time;
-  game.tinfo.seconds_to_phasedone = (double)current_turn_timeout();
+  game.tinfo.seconds_to_phasedone = (float)current_turn_timeout();
   game.server.phase_timer = timer_renew(game.server.phase_timer,
                                         TIMER_USER, TIMER_ACTIVE,
                                         game.server.phase_timer != nullptr
@@ -3039,7 +3039,8 @@ static void srv_running(void)
       check_for_full_turn_done(); /* HACK: don't wait during AI phases */
 
       if (between_turns != nullptr) {
-        game.server.turn_change_time = timer_read_seconds(between_turns);
+        game.server.turn_change_time
+          = (float) timer_read_seconds(between_turns);
         log_debug("Unresponsive between turns %g seconds", game.server.turn_change_time);
       }
 

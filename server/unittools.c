@@ -3006,7 +3006,7 @@ static void do_nuke_tile(struct player *pplayer, struct tile *ptile,
                     city_name);
     }
 
-    pop_loss = round((game.info.nuke_pop_loss_pct * city_size_get(pcity)) / 100.0);
+    pop_loss = (int) round((game.info.nuke_pop_loss_pct * city_size_get(pcity)) / 100.0);
     if (city_reduce_size(pcity, pop_loss, pplayer, "nuke")) {
       /* Send city size reduction to everyone seeing it */
       send_city_info(nullptr, pcity);

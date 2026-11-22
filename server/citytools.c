@@ -228,7 +228,7 @@ static int evaluate_city_name_priority(struct tile *ptile,
      (non-)matching terrain. A matching terrain is mult_factor
      "better" than an unlisted terrain, which is mult_factor
      "better" than a non-matching terrain. */
-  const float mult_factor = 1.4;
+  const float mult_factor = 1.4f;
   bool river = FALSE;
 
   /*
@@ -256,8 +256,8 @@ static int evaluate_city_name_priority(struct tile *ptile,
    *     the terrain matches. See comment below.
    */
 
-  priority += 10.0;
-  priority *= 10.0 + fc_rand(5);
+  priority += 10.0f;
+  priority *= 10.0f + fc_rand(5);
 
   /*
    * The terrain priority in the struct nation_city will be either

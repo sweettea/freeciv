@@ -927,9 +927,10 @@ void send_game_info(struct conn_list *dest)
      * but the server's timer is only ever reset at the start of a phase
      * (and game.tinfo.seconds_to_phasedone is relative to this).
      * Account for the difference. */
-    tinfo.seconds_to_phasedone = game.tinfo.seconds_to_phasedone
-      - timer_read_seconds(game.server.phase_timer)
-      - game.server.additional_phase_seconds;
+    tinfo.seconds_to_phasedone
+      = (float) (game.tinfo.seconds_to_phasedone
+                 - timer_read_seconds(game.server.phase_timer)
+                 - game.server.additional_phase_seconds);
   } else {
     /* unused but at least initialized */
     tinfo.seconds_to_phasedone = -1.0;
@@ -1043,7 +1044,7 @@ void increase_timeout_because_unit_moved(void)
                      + (double) game.server.timeoutaddenemymove);
 
     if (maxsec > game.tinfo.seconds_to_phasedone) {
-      game.tinfo.seconds_to_phasedone = maxsec;
+      game.tinfo.seconds_to_phasedone = (float) maxsec;
       send_game_info(NULL);
     }
   }

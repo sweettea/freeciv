@@ -2297,8 +2297,8 @@ static void sg_save_game(struct savedata *saving)
 
   if (game.server.phase_timer != nullptr) {
     secfile_insert_int(saving->file,
-                       timer_read_seconds(game.server.phase_timer)
-                       + game.server.additional_phase_seconds,
+                       (int) (timer_read_seconds(game.server.phase_timer)
+                              + game.server.additional_phase_seconds),
                        "game.phase_seconds");
   }
 
@@ -5845,7 +5845,7 @@ static void sg_save_player_cities(struct savedata *saving,
 
     if (pcity->production.kind == VUT_IMPROVEMENT) {
       secfile_insert_int(saving->file,
-                         pcity->server.adv->
+                         (int) pcity->server.adv->
                                building_want[improvement_index(pcity->production.value.building)],
                          "%s.current_want", buf);
     } else {

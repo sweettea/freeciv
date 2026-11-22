@@ -3687,7 +3687,7 @@ int city_incite_cost(struct player *pplayer, struct city *pcity)
   cost = cost / (dist + 3);
 
   if (game.info.citizen_nationality) {
-    int cost_per_citizen = cost / pcity->size;
+    int cost_per_citizen = (int) (cost / pcity->size);
     int natives = citizens_nation_get(pcity, city_owner(pcity)->slot);
     int tgt_cit = citizens_nation_get(pcity, pplayer->slot);
     int third_party = pcity->size - natives - tgt_cit;
@@ -3701,7 +3701,7 @@ int city_incite_cost(struct player *pplayer, struct city *pcity)
   if (cost >= INCITE_IMPOSSIBLE_COST) {
     return INCITE_IMPOSSIBLE_COST;
   } else {
-    return cost;
+    return (int) cost;
   }
 }
 
@@ -4109,11 +4109,11 @@ static float city_migration_score(struct city *pcity)
   }
 
   /* feeling of the citizens */
-  score = (city_size_get(pcity)
-           + 1.00 * pcity->feel[CITIZEN_HAPPY][FEELING_FINAL]
-           + 0.00 * pcity->feel[CITIZEN_CONTENT][FEELING_FINAL]
-           - 0.25 * pcity->feel[CITIZEN_UNHAPPY][FEELING_FINAL]
-           - 0.50 * pcity->feel[CITIZEN_ANGRY][FEELING_FINAL]);
+  score = (float) (city_size_get(pcity)
+                   + 1.00 * pcity->feel[CITIZEN_HAPPY][FEELING_FINAL]
+                   + 0.00 * pcity->feel[CITIZEN_CONTENT][FEELING_FINAL]
+                   - 0.25 * pcity->feel[CITIZEN_UNHAPPY][FEELING_FINAL]
+                   - 0.50 * pcity->feel[CITIZEN_ANGRY][FEELING_FINAL]);
 
   /* calculate shield build cost for all buildings */
   city_built_iterate(pcity, pimprove) {
@@ -4125,16 +4125,21 @@ static float city_migration_score(struct city *pcity)
   } city_built_iterate_end;
 
   /* take shield costs of all buidings into account; normalized by 1000 */
-  score *= (1 + (1 - exp(- (float) MAX(0, build_shield_cost) / 1000)) / 5);
+  score = (float) (score
+                   * (1 + (1 - exp(- (float) MAX(0, build_shield_cost) / 1000))
+                          / 5));
   /* take trade into account; normalized by 100 */
-  score *= (1 + (1 - exp(- (float) MAX(0, pcity->surplus[O_TRADE]) / 100))
-                / 5);
+  score = (float) (score
+                   * (1 + (1 - exp(- (float) MAX(0, pcity->surplus[O_TRADE])
+                                   / 100)) / 5));
   /* take luxury into account; normalized by 100 */
-  score *= (1 + (1 - exp(- (float) MAX(0, pcity->surplus[O_LUXURY]) / 100))
-                / 5);
+  score = (float) (score
+                   * (1 + (1 - exp(- (float) MAX(0, pcity->surplus[O_LUXURY])
+                                   / 100)) / 5));
   /* take science into account; normalized by 100 */
-  score *= (1 + (1 - exp(- (float) MAX(0, pcity->surplus[O_SCIENCE]) / 100))
-                / 5);
+  score = (float) (score
+                   * (1 + (1 - exp(- (float) MAX(0, pcity->surplus[O_SCIENCE])
+                                   / 100)) / 5));
 
   score += city_culture(pcity) * game.info.culture_migration_pml / 1000;
 
@@ -4150,16 +4155,17 @@ static float city_migration_score(struct city *pcity)
 
   if (has_wonder) {
     /* People like wonders */
-    score *= 1.25;
+    score *= 1.25f;
   }
 
   if (is_capital(pcity)) {
     /* The capital is a magnet for the citizens */
-    score *= 1.25;
+    score *= 1.25f;
   }
 
   /* Take into account effects */
-  score *= (1.0 + get_city_bonus(pcity, EFT_MIGRATION_PCT) / 100.0);
+  score = (float) (score
+                   * (1.0 + get_city_bonus(pcity, EFT_MIGRATION_PCT) / 100.0));
 
   log_debug("[M] %s score: %.3f", city_name_get(pcity), score);
 

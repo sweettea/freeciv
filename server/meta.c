@@ -530,7 +530,7 @@ bool send_server_info_to_metaserver(enum meta_flag flag)
   }
 
   if (last_send_timer != NULL) {
-    since_previous = timer_read_seconds(last_send_timer);
+    since_previous = (int) timer_read_seconds(last_send_timer);
 
     /* Don't allow the user to spam the metaserver with updates */
     if (since_previous < METASERVER_MIN_UPDATE_INTERVAL) {

@@ -2405,8 +2405,9 @@ static void compat_load_030300(struct loaddata *loading,
 
   /* Last turn change time as a float, not integer multiplied by 100 */
   {
-    float tct = secfile_lookup_int_default(loading->file, 0,
-                                           "game.last_turn_change_time") / 100.0;
+    float tct = (float) (secfile_lookup_int_default(loading->file, 0,
+                                                    "game.last_turn_change_time")
+                         / 100.0);
 
     secfile_replace_float(loading->file, tct, "game.last_turn_change_time");
   }
