@@ -527,7 +527,7 @@ void dai_gov_value(struct ai_type *ait, struct player *pplayer,
                    struct government *gov, adv_want *val, bool *override)
 {
   int dist;
-  int bonus = 0; /* in percentage */
+  adv_want bonus = 0; /* in percentage */
   int revolution_turns;
   struct universal source = { .kind = VUT_GOVERNMENT, .value.govern = gov };
   struct adv_data *adv;
