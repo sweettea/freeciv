@@ -2076,7 +2076,7 @@ static struct tileset *tileset_read_toplevel(const char *tileset_name,
       log_error("Tileset \"%s\" invalid: %s", t->name, secfile_error());
       goto ON_ERROR;
     }
-    hex_side = hex_side * t->scale;
+    hex_side = (int) (hex_side * t->scale);
     if (t->type == TS_ISOMETRIC) {
       t->hex_width = hex_side;
     } else {
@@ -2158,7 +2158,7 @@ static struct tileset *tileset_read_toplevel(const char *tileset_name,
     log_error("Tileset \"%s\" invalid: %s", t->name, secfile_error());
     goto ON_ERROR;
   }
-  t->normal_tile_width = ceil(t->scale * t->normal_tile_width);
+  t->normal_tile_width = (int) ceil(t->scale * t->normal_tile_width);
   /* Adjust width to be multiple of 8 */
   if (scale != 1.0f) {
     i = t->normal_tile_width;
@@ -2168,7 +2168,7 @@ static struct tileset *tileset_read_toplevel(const char *tileset_name,
     t->scale = (t->scale * i) / t->normal_tile_width;
     t->normal_tile_width = i;
   }
-  t->normal_tile_height = ceil(t->scale * t->normal_tile_height);
+  t->normal_tile_height = (int) ceil(t->scale * t->normal_tile_height);
   if (t->type == TS_ISOMETRIC) {
     t->full_tile_width = t->normal_tile_width;
     if (tileset_hex_height(t) > 0) {
@@ -2192,13 +2192,13 @@ static struct tileset *tileset_read_toplevel(const char *tileset_name,
     goto ON_ERROR;
   }
   if (t->unit_tile_width != t->full_tile_width && t->scale != 1.0f) {
-    t->unit_tile_width = ceil(t->unit_tile_width * t->scale);
+    t->unit_tile_width = (int) ceil(t->unit_tile_width * t->scale);
   }
   if (t->unit_tile_height != t->full_tile_height && t->scale != 1.0f) {
-    t->unit_tile_height = ceil(t->unit_tile_height * t->scale);
+    t->unit_tile_height = (int) ceil(t->unit_tile_height * t->scale);
   }
-  t->small_sprite_width = t->small_sprite_width * t->scale;
-  t->small_sprite_height = t->small_sprite_height * t->scale;
+  t->small_sprite_width = (int) (t->small_sprite_width * t->scale);
+  t->small_sprite_height = (int) (t->small_sprite_height * t->scale);
   log_verbose("tile sizes %dx%d, %d%d unit, %d%d small",
               t->normal_tile_width, t->normal_tile_height,
               t->full_tile_width, t->full_tile_height,
@@ -2285,35 +2285,36 @@ static struct tileset *tileset_read_toplevel(const char *tileset_name,
   t->svg_height = secfile_lookup_int_default(file, 44, "tilespec.svg_height");
   t->default_time_per_frame = secfile_lookup_int_default(file, 3, "tilespec.time_per_frame");
 
-  t->city_size_offset_x = t->scale * t->city_size_offset_x;
-  t->city_size_offset_y = t->scale * t->city_size_offset_y;
-  t->select_offset_x = t->scale * t->select_offset_x;
-  t->select_offset_y = t->scale * t->select_offset_y;
-  t->stack_size_offset_x = t->scale * t->stack_size_offset_x;
-  t->stack_size_offset_y = t->scale * t->stack_size_offset_y;
-  t->unit_flag_offset_x = t->scale * t->unit_flag_offset_x;
-  t->unit_flag_offset_y = t->scale * t->unit_flag_offset_y;
-  t->city_flag_offset_x = t->scale * t->city_flag_offset_x;
-  t->city_flag_offset_y = t->scale * t->city_flag_offset_y;
-  t->unit_offset_x = t->scale * t->unit_offset_x;
-  t->unit_offset_y = t->scale * t->unit_offset_y;
-  t->activity_offset_x = t->scale * t->activity_offset_x;
-  t->activity_offset_y = t->scale * t->activity_offset_y;
-  t->city_offset_x = t->scale * t->city_offset_x;
-  t->city_offset_y = t->scale * t->city_offset_y;
-  t->citybar_offset_y = t->scale * t->citybar_offset_y;
-  t->tilelabel_offset_y = t->scale * t->tilelabel_offset_y;
-  t->occupied_offset_x = t->scale * t->occupied_offset_x;
-  t->occupied_offset_y = t->scale * t->occupied_offset_y;
-  t->svg_height *= t->scale;
+  t->city_size_offset_x = (int) (t->scale * t->city_size_offset_x);
+  t->city_size_offset_y = (int) (t->scale * t->city_size_offset_y);
+  t->select_offset_x = (int) (t->scale * t->select_offset_x);
+  t->select_offset_y = (int) (t->scale * t->select_offset_y);
+  t->stack_size_offset_x = (int) (t->scale * t->stack_size_offset_x);
+  t->stack_size_offset_y = (int) (t->scale * t->stack_size_offset_y);
+  t->unit_flag_offset_x = (int) (t->scale * t->unit_flag_offset_x);
+  t->unit_flag_offset_y = (int) (t->scale * t->unit_flag_offset_y);
+  t->city_flag_offset_x = (int) (t->scale * t->city_flag_offset_x);
+  t->city_flag_offset_y = (int) (t->scale * t->city_flag_offset_y);
+  t->unit_offset_x = (int) (t->scale * t->unit_offset_x);
+  t->unit_offset_y = (int) (t->scale * t->unit_offset_y);
+  t->activity_offset_x = (int) (t->scale * t->activity_offset_x);
+  t->activity_offset_y = (int) (t->scale * t->activity_offset_y);
+  t->city_offset_x = (int) (t->scale * t->city_offset_x);
+  t->city_offset_y = (int) (t->scale * t->city_offset_y);
+  t->citybar_offset_y = (int) (t->scale * t->citybar_offset_y);
+  t->tilelabel_offset_y = (int) (t->scale * t->tilelabel_offset_y);
+  t->occupied_offset_x = (int) (t->scale * t->occupied_offset_x);
+  t->occupied_offset_y = (int) (t->scale * t->occupied_offset_y);
+  t->svg_height = (int) (t->svg_height * t->scale);
 
   if (t->scale != 1.0f
       && t->unit_upkeep_offset_y != tileset_tile_height(t)) {
-    t->unit_upkeep_offset_y = t->scale * t->unit_upkeep_offset_y;
+    t->unit_upkeep_offset_y = (int) (t->scale * t->unit_upkeep_offset_y);
   }
   if (t->scale != 1.0f
       && t->unit_upkeep_small_offset_y != t->unit_upkeep_offset_y) {
-    t->unit_upkeep_small_offset_y = t->scale * t->unit_upkeep_small_offset_y;
+    t->unit_upkeep_small_offset_y
+      = (int) (t->scale * t->unit_upkeep_small_offset_y);
   }
 
   c = secfile_lookup_str_default(file, nullptr,
@@ -2474,8 +2475,8 @@ static struct tileset *tileset_read_toplevel(const char *tileset_name,
       dlp->offset_y
         = secfile_lookup_int_default(file, 0, "%s.layer%d_offset_y",
                                      sec_name, l);
-      dlp->offset_x = ceil(t->scale * dlp->offset_x);
-      dlp->offset_y = ceil(t->scale * dlp->offset_y);
+      dlp->offset_x = (int) ceil(t->scale * dlp->offset_x);
+      dlp->offset_y = (int) ceil(t->scale * dlp->offset_y);
 
       match_type = secfile_lookup_str_default(file, nullptr,
                                               "%s.layer%d_match_type",

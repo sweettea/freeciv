@@ -748,8 +748,8 @@ static int turns_to_research_done(const struct research *presearch,
                                   int per_turn)
 {
   if (per_turn > 0) {
-    return ceil((double)(presearch->client.researching_cost
-                         - presearch->bulbs_researched) / per_turn);
+    return (int) ceil((double)(presearch->client.researching_cost
+                               - presearch->bulbs_researched) / per_turn);
   } else {
     return -1;
   }
@@ -784,7 +784,7 @@ static int turns_to_tech_loss(const struct research *presearch, int per_turn)
                         + (presearch->client.researching_cost
                            * game.info.techloss_forgiveness / 100);
 
-    return ceil((double)bulbs_to_loss / -per_turn);
+    return (int) ceil((double)bulbs_to_loss / -per_turn);
   }
 }
 

@@ -90,8 +90,10 @@ static void gui_to_overview_pos(const struct tileset *t,
   gui_to_natural_pos(t, &ntl_x, &ntl_y, gui_x, gui_y);
 
   /* Now convert straight to overview coordinates. */
-  *ovr_x = floor((ntl_x - (double)gui_options.overview.map_x0) * OVERVIEW_TILE_SIZE);
-  *ovr_y = floor((ntl_y - (double)gui_options.overview.map_y0) * OVERVIEW_TILE_SIZE);
+  *ovr_x = (int) floor((ntl_x - (double)gui_options.overview.map_x0)
+                       * OVERVIEW_TILE_SIZE);
+  *ovr_y = (int) floor((ntl_y - (double)gui_options.overview.map_y0)
+                       * OVERVIEW_TILE_SIZE);
 
   /* Now do additional adjustments. See map_to_overview_pos(). */
   if (current_wrap_has_flag(WRAP_X)) {
@@ -209,8 +211,8 @@ static void redraw_overview(void)
   {
     struct canvas *src = gui_options.overview.map;
     struct canvas *dst = gui_options.overview.window;
-    int x_left = gui_options.overview.map_x0 * OVERVIEW_TILE_SIZE;
-    int y_top = gui_options.overview.map_y0 * OVERVIEW_TILE_SIZE;
+    int x_left = (int) (gui_options.overview.map_x0 * OVERVIEW_TILE_SIZE);
+    int y_top = (int) (gui_options.overview.map_y0 * OVERVIEW_TILE_SIZE);
     int ix = gui_options.overview.width - x_left;
     int iy = gui_options.overview.height - y_top;
 
@@ -221,14 +223,16 @@ static void redraw_overview(void)
   }
 
   gui_to_overview_pos(tileset, &x[0], &y[0],
-                      mapview.gui_x0, mapview.gui_y0);
+                      (int) mapview.gui_x0, (int) mapview.gui_y0);
   gui_to_overview_pos(tileset, &x[1], &y[1],
-                      mapview.gui_x0 + mapview.width, mapview.gui_y0);
+                      (int) (mapview.gui_x0 + mapview.width),
+                      (int) mapview.gui_y0);
   gui_to_overview_pos(tileset, &x[2], &y[2],
-                      mapview.gui_x0 + mapview.width,
-                      mapview.gui_y0 + mapview.height);
+                      (int) (mapview.gui_x0 + mapview.width),
+                      (int) (mapview.gui_y0 + mapview.height));
   gui_to_overview_pos(tileset, &x[3], &y[3],
-                      mapview.gui_x0, mapview.gui_y0 + mapview.height);
+                      (int) mapview.gui_x0,
+                      (int) (mapview.gui_y0 + mapview.height));
 
   for (i = 0; i < 4; i++) {
     int src_x = x[i];
@@ -290,8 +294,8 @@ void center_tile_overviewcanvas(void)
   int ox, oy;
 
   gui_to_natural_pos(tileset, &ntl_x, &ntl_y,
-                     mapview.gui_x0 + mapview.width / 2,
-                     mapview.gui_y0 + mapview.height / 2);
+                     (int) (mapview.gui_x0 + mapview.width / 2),
+                     (int) (mapview.gui_y0 + mapview.height / 2));
 
   /* NOTE: this embeds the map wrapping in the overview code. This is
    * basically necessary for the overview to be efficiently
@@ -314,7 +318,7 @@ void center_tile_overviewcanvas(void)
   redraw_overview();
 
   gui_to_overview_pos(tileset, &ox, &oy,
-                      mapview.gui_x0, mapview.gui_y0);
+                      (int) mapview.gui_x0, (int) mapview.gui_y0);
   update_overview_scroll_window_pos(ox, oy);
 }
 
@@ -329,8 +333,8 @@ void map_to_overview_pos(int *overview_x, int *overview_y,
    *
    * NOTE: This embeds the map wrapping in the overview code. */
   do_in_natural_pos(ntl_x, ntl_y, map_x, map_y) {
-    int ovr_x = ntl_x - gui_options.overview.map_x0;
-    int ovr_y = ntl_y - gui_options.overview.map_y0;
+    int ovr_x = (int) (ntl_x - gui_options.overview.map_x0);
+    int ovr_y = (int) (ntl_y - gui_options.overview.map_y0);
 
     if (current_wrap_has_flag(WRAP_X)) {
       ovr_x = FC_WRAP(ovr_x, MAP_NATURAL_WIDTH);
@@ -358,8 +362,10 @@ void map_to_overview_pos(int *overview_x, int *overview_y,
 void overview_to_map_pos(int *map_x, int *map_y,
                          int overview_x, int overview_y)
 {
-  int ntl_x = overview_x / OVERVIEW_TILE_SIZE + gui_options.overview.map_x0;
-  int ntl_y = overview_y / OVERVIEW_TILE_SIZE + gui_options.overview.map_y0;
+  int ntl_x = (int) (overview_x / OVERVIEW_TILE_SIZE
+                     + gui_options.overview.map_x0);
+  int ntl_y = (int) (overview_y / OVERVIEW_TILE_SIZE
+                     + gui_options.overview.map_y0);
 
   if (MAP_IS_ISOMETRIC && !current_wrap_has_flag(WRAP_X)) {
     /* Clip half tile left and right. See comment in map_to_overview_pos(). */

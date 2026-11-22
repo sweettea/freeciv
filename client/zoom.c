@@ -158,7 +158,7 @@ void zoom_start(float tgt, bool tgt_1_0, float factor, float interval)
   zdata.tgt = tgt;
   if ((tgt < mouse_zoom && factor > 1.0)
       || (tgt > mouse_zoom && factor < 1.0)) {
-    factor = 1.0 / factor;
+    factor = 1.0f / factor;
   }
   zdata.factor = factor;
   zdata.interval = interval;

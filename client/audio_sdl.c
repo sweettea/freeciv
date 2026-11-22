@@ -82,8 +82,8 @@ static void sdl_audio_set_volume(double volume)
     MIX_SetTrackGain(tracks[i], volume);
   }
 #else  /* AUDIO_SDL3 */
-  Mix_VolumeMusic(volume * MIX_MAX_VOLUME);
-  Mix_Volume(-1, volume * MIX_MAX_VOLUME);
+  Mix_VolumeMusic((int) (volume * MIX_MAX_VOLUME));
+  Mix_Volume(-1, (int) (volume * MIX_MAX_VOLUME));
 #endif /* AUDIO_SDL3 */
 
   sdl_audio_volume = volume;
@@ -182,7 +182,7 @@ static bool sdl_audio_play(const char *const tag, const char *const fullpath,
 #ifdef AUDIO_SDL3
     MIX_SetTrackGain(tracks[0], sdl_audio_volume);
 #else  /* AUDIO_SDL3 */
-    Mix_VolumeMusic(sdl_audio_volume * MIX_MAX_VOLUME);
+    Mix_VolumeMusic((int) (sdl_audio_volume * MIX_MAX_VOLUME));
 #endif /* AUDIO_SDL3 */
 
   } else {

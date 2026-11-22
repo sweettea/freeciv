@@ -229,11 +229,11 @@ static bool insert_generated_text(char *outbuf, size_t outlen, const char *name)
          (terrain_control.land_channel_requirement_pct < 101);
     int num_adj_tiles = wld.map.num_valid_dirs;
     int num_land_tiles_needed =
-        ceil((terrain_control.ocean_reclaim_requirement_pct/100.0) *
-              num_adj_tiles);
+        (int) ceil((terrain_control.ocean_reclaim_requirement_pct/100.0) *
+                    num_adj_tiles);
     int num_water_tiles_needed =
-        ceil((terrain_control.land_channel_requirement_pct/100.0) *
-              num_adj_tiles);
+        (int) ceil((terrain_control.land_channel_requirement_pct/100.0) *
+                    num_adj_tiles);
 
     if (can_transform_water2land && num_land_tiles_needed > 0) {
       cat_snprintf(outbuf, outlen,

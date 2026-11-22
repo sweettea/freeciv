@@ -97,8 +97,8 @@ extern bool can_slide;
 #define gui_rect_iterate(GRI_x0, GRI_y0, GRI_width, GRI_height,         \
                          _t, _e, _c, _zoom)                             \
 {                                                                       \
-  int _x_##_0 = (GRI_x0), _y_##_0 = (GRI_y0);                           \
-  int _x_##_w = (GRI_width), _y_##_h = (GRI_height);                    \
+  int _x_##_0 = (int) (GRI_x0), _y_##_0 = (int) (GRI_y0);               \
+  int _x_##_w = (int) (GRI_width), _y_##_h = (int) (GRI_height);        \
                                                                         \
   if (_x_##_w < 0) {                                                    \
     _x_##_0 += _x_##_w;                                                 \
@@ -114,8 +114,8 @@ extern bool can_slide;
     int _t##_xi, _t##_yi, _t##_si, _t##_di;                             \
     const int _t##_r1 = (tileset_is_isometric(tileset) ? 2 : 1);        \
     const int _t##_r2 = _t##_r1 * 2; /* Double the ratio */             \
-    const int _t##_w = tileset_tile_width(tileset) * _zoom;             \
-    const int _t##_h = tileset_tile_height(tileset) * _zoom;            \
+    const int _t##_w = (int) (tileset_tile_width(tileset) * _zoom);     \
+    const int _t##_h = (int) (tileset_tile_height(tileset) * _zoom);    \
     /* Don't divide by _r2 yet, to avoid integer rounding errors. */    \
     const int _t##_x0 = DIVIDE(_x_##_0 * _t##_r2, _t##_w) - _t##_r1 / 2;\
     const int _t##_y0 = DIVIDE(_y_##_0 * _t##_r2, _t##_h) - _t##_r1 / 2;\

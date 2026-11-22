@@ -225,8 +225,8 @@ void update_selection_rectangle(float canvas_x, float canvas_y)
   canvas_x += half_W;
   canvas_y += half_H;
 
-  rec_w = rec_anchor_x - canvas_x;  /* Width */
-  rec_h = rec_anchor_y - canvas_y;  /* Height */
+  rec_w = (int) (rec_anchor_x - canvas_x);  /* Width */
+  rec_h = (int) (rec_anchor_y - canvas_y);  /* Height */
 
   /* FIXME: This may be off-by-one. */
   center_tile = get_center_tile_mapcanvas();
@@ -266,9 +266,9 @@ void update_selection_rectangle(float canvas_x, float canvas_y)
 
   /* It is currently drawn only to the screen, not backing store */
   rectangle_active = TRUE;
-  draw_selection_rectangle(canvas_x, canvas_y, rec_w, rec_h);
-  rec_corner_x = canvas_x;
-  rec_corner_y = canvas_y;
+  draw_selection_rectangle((int) canvas_x, (int) canvas_y, rec_w, rec_h);
+  rec_corner_x = (int) canvas_x;
+  rec_corner_y = (int) canvas_y;
 }
 
 /**********************************************************************//**
@@ -552,7 +552,7 @@ bool can_end_turn(void)
 **************************************************************************/
 void scroll_mapview(enum direction8 gui_dir)
 {
-  int gui_x = mapview.gui_x0, gui_y = mapview.gui_y0;
+  int gui_x = (int) mapview.gui_x0, gui_y = (int) mapview.gui_y0;
 
   if (!can_client_change_view()) {
     return;

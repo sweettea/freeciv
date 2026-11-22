@@ -261,8 +261,8 @@ static bool movement_animation(struct animation *anim, double time_gone)
       start_y -= tileset_tile_height(tileset) / 2 * map_zoom;
       start_y -= (tileset_unit_height(tileset) - tileset_full_tile_height(tileset)) * map_zoom;
     }
-    new_x = start_x + anim->movement.canvas_dx * (mytime / timing_sec);
-    new_y = start_y + anim->movement.canvas_dy * (mytime / timing_sec);
+    new_x = (int) (start_x + anim->movement.canvas_dx * (mytime / timing_sec));
+    new_y = (int) (start_y + anim->movement.canvas_dy * (mytime / timing_sec));
 
     if (anim->old_x >= 0) {
       update_map_canvas(anim->old_x, anim->old_y,
@@ -307,7 +307,7 @@ static bool battle_animation(struct animation *anim, double time_gone)
   }
 
   time_per_step = timing_sec / anim->battle.steps;
-  step = time_gone / time_per_step;
+  step = (int) (time_gone / time_per_step);
 
   if (tile_to_canvas_pos(&canvas_x, &canvas_y, map_zoom, anim->battle.loser_tile)) {
     anim->battle.virt_loser->hp
@@ -321,8 +321,8 @@ static bool battle_animation(struct animation *anim, double time_gone)
     }
 
     put_unit(anim->battle.virt_loser, mapview.store, map_zoom,
-             canvas_x, canvas_y);
-    dirty_rect(canvas_x, canvas_y,
+             (int) canvas_x, (int) canvas_y);
+    dirty_rect((int) canvas_x, (int) canvas_y,
                tileset_tile_width(tileset),
                tileset_tile_height(tileset));
   }
@@ -338,8 +338,8 @@ static bool battle_animation(struct animation *anim, double time_gone)
       canvas_y -= (tileset_unit_height(tileset) - tileset_full_tile_height(tileset)) * map_zoom;
     }
     put_unit(anim->battle.virt_winner, mapview.store, map_zoom,
-             canvas_x, canvas_y);
-    dirty_rect(canvas_x, canvas_y,
+             (int) canvas_x, (int) canvas_y);
+    dirty_rect((int) canvas_x, (int) canvas_y,
                tileset_tile_width(tileset),
                tileset_tile_height(tileset));
   }
@@ -364,7 +364,7 @@ static bool explosion_animation(struct animation *anim, double time_gone)
 
   if (tile_to_canvas_pos(&canvas_x, &canvas_y, map_zoom, anim->expl.tile)) {
     double time_per_frame = timing_sec / anim->expl.sprite_count;
-    int frame = time_gone / time_per_frame;
+    int frame = (int) (time_gone / time_per_frame);
     struct sprite *spr;
     int w, h;
 
@@ -379,16 +379,19 @@ static bool explosion_animation(struct animation *anim, double time_gone)
     get_sprite_dimensions(spr, &w, &h);
 
     canvas_put_sprite_full(mapview.store,
-                           canvas_x + tileset_tile_width(tileset) / 2 * map_zoom
-                           - w / 2,
-                           canvas_y + tileset_tile_height(tileset) / 2 * map_zoom
-                           - h / 2,
+                           (int) (canvas_x
+                                  + tileset_tile_width(tileset) / 2 * map_zoom
+                                  - w / 2),
+                           (int) (canvas_y
+                                  + tileset_tile_height(tileset) / 2 * map_zoom
+                                  - h / 2),
                            spr);
-    dirty_rect(canvas_x, canvas_y, tileset_tile_width(tileset) * map_zoom,
-               tileset_tile_height(tileset) * map_zoom);
+    dirty_rect((int) canvas_x, (int) canvas_y,
+               (int) (tileset_tile_width(tileset) * map_zoom),
+               (int) (tileset_tile_height(tileset) * map_zoom));
 
-    anim->old_x = canvas_x;
-    anim->old_y = canvas_y;
+    anim->old_x = (int) canvas_x;
+    anim->old_y = (int) canvas_y;
   }
 
   if (time_gone >= timing_sec) {
@@ -413,16 +416,19 @@ static bool nuke_animation(struct animation *anim, double time_gone)
     get_sprite_dimensions(nuke_spr, &w, &h);
 
     canvas_put_sprite_full(mapview.store,
-                           canvas_x + tileset_tile_width(tileset) / 2 * map_zoom
-                           - w / 2,
-                           canvas_y + tileset_tile_height(tileset) / 2 * map_zoom
-                           - h / 2,
+                           (int) (canvas_x
+                                  + tileset_tile_width(tileset) / 2 * map_zoom
+                                  - w / 2),
+                           (int) (canvas_y
+                                  + tileset_tile_height(tileset) / 2 * map_zoom
+                                  - h / 2),
                            nuke_spr);
-    dirty_rect(canvas_x, canvas_y, tileset_tile_width(tileset) * map_zoom,
-               tileset_tile_height(tileset) * map_zoom);
+    dirty_rect((int) canvas_x, (int) canvas_y,
+               (int) (tileset_tile_width(tileset) * map_zoom),
+               (int) (tileset_tile_height(tileset) * map_zoom));
 
-    anim->old_x = canvas_x;
-    anim->old_y = canvas_y;
+    anim->old_x = (int) canvas_x;
+    anim->old_y = (int) canvas_y;
 
     anim->nuke.shown = TRUE;
 
@@ -620,7 +626,7 @@ static void gui_to_map_pos(const struct tileset *t, float zoom,
   if (HH > 0 || HW > 0) {
     /* To handle hexagonal cases we have to revert to a less elegant method
      * of calculation. */
-    float x, y;
+    int x, y;
     int dx, dy;
     int xmult, ymult, mod, compar;
 
@@ -628,22 +634,24 @@ static void gui_to_map_pos(const struct tileset *t, float zoom,
 
     x = DIVIDE((int)gui_x, (int)W);
     y = DIVIDE((int)gui_y, (int)H);
-    dx = gui_x - x * W;
-    dy = gui_y - y * H;
+    dx = (int) (gui_x - x * W);
+    dy = (int) (gui_y - y * H);
     fc_assert(dx >= 0 && dx < W);
     fc_assert(dy >= 0 && dy < H);
 
     /* Now fold so we consider only one-quarter tile. */
     xmult = (dx >= W / 2) ? -1 : 1;
     ymult = (dy >= H / 2) ? -1 : 1;
-    dx = (dx >= W / 2) ? (W - 1 - dx) : dx;
-    dy = (dy >= H / 2) ? (H - 1 - dy) : dy;
+    dx = (int) ((dx >= W / 2) ? (W - 1 - dx) : dx);
+    dy = (int) ((dy >= H / 2) ? (H - 1 - dy) : dy);
 
     /* Next compare to see if we're across onto the next tile. */
     if (HW > 0) {
-      compar = (dx - HW / 2) * (H / 2) - (H / 2 - 1 - dy) * (W / 2 - HW);
+      compar = (int) ((dx - HW / 2) * (H / 2)
+                      - (H / 2 - 1 - dy) * (W / 2 - HW));
     } else {
-      compar = (dy - HH / 2) * (W / 2) - (W / 2 - 1 - dx) * (H / 2 - HH);
+      compar = (int) ((dy - HH / 2) * (W / 2)
+                      - (W / 2 - 1 - dx) * (H / 2 - HH));
     }
     mod = (compar < 0) ? -1 : 0;
 
@@ -809,8 +817,8 @@ static void normalize_gui_pos(const struct tileset *t, float zoom,
    * from this tile. */
   gui_to_map_pos(t, zoom, &map_x, &map_y, *gui_x, *gui_y);
   map_to_gui_pos(t, zoom, &gui_x0, &gui_y0, map_x, map_y);
-  diff_x = *gui_x - gui_x0;
-  diff_y = *gui_y - gui_y0;
+  diff_x = (int) (*gui_x - gui_x0);
+  diff_y = (int) (*gui_y - gui_y0);
 
   /* Perform wrapping without any realness check. It's important that
    * we wrap even if the map position is unreal, which normalize_map_pos()
@@ -859,10 +867,10 @@ static void gui_distance_vector(const struct tileset *t, float zoom,
   map_to_gui_pos(t, zoom, &gui_x0_base, &gui_y0_base, map_x0, map_y0);
   map_to_gui_pos(t, zoom, &gui_x1_base, &gui_y1_base, map_x1, map_y1);
 
-  gui_x0_diff = gui_x0 - gui_x0_base;
-  gui_y0_diff = gui_y0 - gui_y0_base;
-  gui_x1_diff = gui_x1 - gui_x1_base;
-  gui_y1_diff = gui_y1 - gui_y1_base;
+  gui_x0_diff = (int) (gui_x0 - gui_x0_base);
+  gui_y0_diff = (int) (gui_y0 - gui_y0_base);
+  gui_x1_diff = (int) (gui_x1 - gui_x1_base);
+  gui_y1_diff = (int) (gui_y1 - gui_y1_base);
 
   /* Next we find the map distance vector and convert this into a GUI
    * vector. */
@@ -909,10 +917,10 @@ static void base_set_mapview_origin(float gui_x0, float gui_y0, float zoom)
   /* Find the overlapping area of the new and old mapview. This is
    * done in GUI coordinates. Note that if the GUI coordinates wrap
    * no overlap will be found. */
-  common_x0 = MAX(old_gui_x0, gui_x0);
-  common_x1 = MIN(old_gui_x0, gui_x0) + width;
-  common_y0 = MAX(old_gui_y0, gui_y0);
-  common_y1 = MIN(old_gui_y0, gui_y0) + height;
+  common_x0 = (int) MAX(old_gui_x0, gui_x0);
+  common_x1 = (int) (MIN(old_gui_x0, gui_x0) + width);
+  common_y0 = (int) MAX(old_gui_y0, gui_y0);
+  common_y1 = (int) (MIN(old_gui_y0, gui_y0) + height);
 
   if (mapview.can_do_cached_drawing && !zoom_is_enabled()
       && common_x1 > common_x0 && common_y1 > common_y0) {
@@ -922,35 +930,35 @@ static void base_set_mapview_origin(float gui_x0, float gui_y0, float zoom)
     struct canvas *target = mapview.tmp_store;
 
     if (old_gui_x0 < gui_x0) {
-      update_x0 = MAX(old_gui_x0 + width, gui_x0);
-      update_x1 = gui_x0 + width;
+      update_x0 = (int) MAX(old_gui_x0 + width, gui_x0);
+      update_x1 = (int) (gui_x0 + width);
     } else {
-      update_x0 = gui_x0;
-      update_x1 = MIN(old_gui_x0, gui_x0 + width);
+      update_x0 = (int) gui_x0;
+      update_x1 = (int) MIN(old_gui_x0, gui_x0 + width);
     }
     if (old_gui_y0 < gui_y0) {
-      update_y0 = MAX(old_gui_y0 + height, gui_y0);
-      update_y1 = gui_y0 + height;
+      update_y0 = (int) MAX(old_gui_y0 + height, gui_y0);
+      update_y1 = (int) (gui_y0 + height);
     } else {
-      update_y0 = gui_y0;
-      update_y1 = MIN(old_gui_y0, gui_y0 + height);
+      update_y0 = (int) gui_y0;
+      update_y1 = (int) MIN(old_gui_y0, gui_y0 + height);
     }
 
     dirty_all();
     canvas_copy(target, mapview.store,
-                common_x0 - old_gui_x0,
-                common_y0 - old_gui_y0,
-                common_x0 - gui_x0, common_y0 - gui_y0,
+                (int) (common_x0 - old_gui_x0),
+                (int) (common_y0 - old_gui_y0),
+                (int) (common_x0 - gui_x0), (int) (common_y0 - gui_y0),
                 common_x1 - common_x0, common_y1 - common_y0);
     mapview.tmp_store = mapview.store;
     mapview.store = target;
 
     if (update_y1 > update_y0) {
-      update_map_canvas(0, update_y0 - gui_y0,
+      update_map_canvas(0, (int) (update_y0 - gui_y0),
                         width, update_y1 - update_y0);
     }
     if (update_x1 > update_x0) {
-      update_map_canvas(update_x0 - gui_x0, common_y0 - gui_y0,
+      update_map_canvas((int) (update_x0 - gui_x0), (int) (common_y0 - gui_y0),
                         update_x1 - update_x0, common_y1 - common_y0);
     }
   } else {
@@ -1024,7 +1032,7 @@ void set_mapview_origin(float gui_x0, float gui_y0, float zoom)
       /* TODO: Implement animation */
       base_set_mapview_origin(gui_x0, gui_y0, zoom);
     } else {
-      int start_x = mapview.gui_x0, start_y = mapview.gui_y0;
+      int start_x = (int) mapview.gui_x0, start_y = (int) mapview.gui_y0;
       float diff_x, diff_y;
       double timing_sec = (double)gui_options.smooth_center_slide_msec / 1000.0;
       double currtime;
@@ -1060,8 +1068,8 @@ void set_mapview_origin(float gui_x0, float gui_y0, float zoom)
         currtime += total_time / total_frames;
 
         mytime = MIN(currtime, timing_sec);
-        base_set_mapview_origin(start_x + diff_x * (mytime / timing_sec),
-                                start_y + diff_y * (mytime / timing_sec),
+        base_set_mapview_origin((float) (start_x + diff_x * (mytime / timing_sec)),
+                                (float) (start_y + diff_y * (mytime / timing_sec)),
                                 zoom);
         flush_dirty();
         gui_flush();
@@ -1125,10 +1133,10 @@ void get_mapview_scroll_window(float *xmin, float *ymin,
   if (MAP_IS_ISOMETRIC == tileset_is_isometric(tileset)) {
     /* If the map and view line up, it's easy. */
     NATIVE_TO_MAP_POS(xmin, ymin, 0, 0);
-    map_to_gui_pos(tileset, map_zoom, xmin, ymin, *xmin, *ymin);
+    map_to_gui_pos(tileset, map_zoom, xmin, ymin, (int) *xmin, (int) *ymin);
 
     NATIVE_TO_MAP_POS(xmax, ymax, MAP_NATIVE_WIDTH - 1, MAP_NATIVE_HEIGHT - 1);
-    map_to_gui_pos(tileset, map_zoom, xmax, ymax, *xmax, *ymax);
+    map_to_gui_pos(tileset, map_zoom, xmax, ymax, (int) *xmax, (int) *ymax);
     *xmax += tileset_tile_width(tileset) * map_zoom;
     *ymax += tileset_tile_height(tileset) * map_zoom;
 
@@ -1177,13 +1185,13 @@ void get_mapview_scroll_window(float *xmin, float *ymin,
 
   /* Make sure the scroll window is big enough to hold the mapview. If
    * not scrolling will be very ugly and the GUI may become confused. */
-  diff = *xsize - (*xmax - *xmin);
+  diff = (int) (*xsize - (*xmax - *xmin));
   if (diff > 0) {
     *xmin -= diff / 2;
     *xmax += (diff + 1) / 2;
   }
 
-  diff = *ysize - (*ymax - *ymin);
+  diff = (int) (*ysize - (*ymax - *ymin));
   if (diff > 0) {
     *ymin -= diff / 2;
     *ymax += (diff + 1) / 2;
@@ -1199,8 +1207,8 @@ void get_mapview_scroll_window(float *xmin, float *ymin,
 ****************************************************************************/
 void get_mapview_scroll_step(int *xstep, int *ystep)
 {
-  *xstep = tileset_tile_width(tileset) * map_zoom;
-  *ystep = tileset_tile_height(tileset) * map_zoom;
+  *xstep = (int) (tileset_tile_width(tileset) * map_zoom);
+  *ystep = (int) (tileset_tile_height(tileset) * map_zoom);
 
   if (tileset_is_isometric(tileset)) {
     *xstep /= 2;
@@ -1213,8 +1221,8 @@ void get_mapview_scroll_step(int *xstep, int *ystep)
 ****************************************************************************/
 void get_mapview_scroll_pos(int *scroll_x, int *scroll_y)
 {
-  *scroll_x = mapview.gui_x0;
-  *scroll_y = mapview.gui_y0;
+  *scroll_x = (int) mapview.gui_x0;
+  *scroll_y = (int) mapview.gui_y0;
 }
 
 /************************************************************************//**
@@ -1292,10 +1300,12 @@ bool tile_visible_and_not_on_border_mapcanvas(struct tile *ptile)
   float canvas_x, canvas_y;
   float xmin, ymin, xmax, ymax;
   int xsize, ysize, scroll_x, scroll_y;
-  const int border_x = (tileset_is_isometric(tileset) ? tileset_tile_width(tileset) / 2 * map_zoom
-                        : 2 * tileset_tile_width(tileset) * map_zoom);
-  const int border_y = (tileset_is_isometric(tileset) ? tileset_tile_height(tileset) / 2 * map_zoom
-                        : 2 * tileset_tile_height(tileset) * map_zoom);
+  const int border_x = (int) (tileset_is_isometric(tileset)
+                              ? tileset_tile_width(tileset) / 2 * map_zoom
+                              : 2 * tileset_tile_width(tileset) * map_zoom);
+  const int border_y = (int) (tileset_is_isometric(tileset)
+                              ? tileset_tile_height(tileset) / 2 * map_zoom
+                              : 2 * tileset_tile_height(tileset) * map_zoom);
   bool same = (tileset_is_isometric(tileset) == MAP_IS_ISOMETRIC);
 
   get_mapview_scroll_window(&xmin, &ymin, &xmax, &ymax, &xsize, &ysize);
@@ -1349,15 +1359,15 @@ void put_drawn_sprites(struct canvas *pcanvas, float zoom,
     if (pdrawn[i].w > 0) {
       /* TODO: Fog support */
       canvas_put_flag_sprite(pcanvas,
-                             canvas_x / zoom + pdrawn[i].offset_x,
-                             canvas_y / zoom + pdrawn[i].offset_y,
-                             pdrawn[i].w / zoom,
-                             pdrawn[i].h / zoom,
+                             (int) (canvas_x / zoom + pdrawn[i].offset_x),
+                             (int) (canvas_y / zoom + pdrawn[i].offset_y),
+                             (int) (pdrawn[i].w / zoom),
+                             (int) (pdrawn[i].h / zoom),
                              pdrawn[i].sprite);
     } else if (fog && pdrawn[i].foggable) {
       canvas_put_sprite_fogged(pcanvas,
-                               canvas_x / zoom + pdrawn[i].offset_x,
-                               canvas_y / zoom + pdrawn[i].offset_y,
+                               (int) (canvas_x / zoom + pdrawn[i].offset_x),
+                               (int) (canvas_y / zoom + pdrawn[i].offset_y),
                                pdrawn[i].sprite,
                                TRUE,
                                canvas_x, canvas_y);
@@ -1366,8 +1376,8 @@ void put_drawn_sprites(struct canvas *pcanvas, float zoom,
        * should be a valid thing to do, because gui-gtk-2.0 doesn't have
        * a full implementation. */
       canvas_put_sprite_full(pcanvas,
-                             canvas_x / zoom + pdrawn[i].offset_x,
-                             canvas_y / zoom + pdrawn[i].offset_y,
+                             (int) (canvas_x / zoom + pdrawn[i].offset_x),
+                             (int) (canvas_y / zoom + pdrawn[i].offset_y),
                              pdrawn[i].sprite);
     }
   }
@@ -1405,8 +1415,9 @@ void put_one_element(struct canvas *pcanvas, float zoom,
 void put_unit(const struct unit *punit, struct canvas *pcanvas, float zoom,
               int canvas_x, int canvas_y)
 {
-  canvas_y
-    += (tileset_unit_height(tileset) - tileset_tile_height(tileset)) * zoom;
+  canvas_y = (int) (canvas_y
+                    + (tileset_unit_height(tileset)
+                       - tileset_tile_height(tileset)) * zoom);
 
   mapview_layer_iterate(layer) {
     put_one_element(pcanvas, zoom, layer, nullptr, nullptr, nullptr,
@@ -1421,8 +1432,9 @@ void put_unit(const struct unit *punit, struct canvas *pcanvas, float zoom,
 void put_unittype(const struct unit_type *putype, struct canvas *pcanvas,
                   float zoom, int canvas_x, int canvas_y)
 {
-  canvas_y
-    += (tileset_unit_height(tileset) - tileset_tile_height(tileset)) * zoom;
+  canvas_y = (int) (canvas_y
+                    + (tileset_unit_height(tileset)
+                       - tileset_tile_height(tileset)) * zoom);
 
   mapview_layer_iterate(layer) {
     put_one_element(pcanvas, zoom, layer, nullptr, nullptr, nullptr,
@@ -1438,8 +1450,9 @@ void put_unittype(const struct unit_type *putype, struct canvas *pcanvas,
 void put_city(struct city *pcity, struct canvas *pcanvas, float zoom,
               int canvas_x, int canvas_y)
 {
-  canvas_y
-    += (tileset_full_tile_height(tileset) - tileset_tile_height(tileset)) * zoom;
+  canvas_y = (int) (canvas_y
+                    + (tileset_full_tile_height(tileset)
+                       - tileset_tile_height(tileset)) * zoom);
 
   mapview_layer_iterate(layer) {
     put_one_element(pcanvas, zoom, layer,
@@ -1458,8 +1471,9 @@ void put_terrain(struct tile *ptile, struct canvas *pcanvas, float zoom,
                  int canvas_x, int canvas_y)
 {
   /* Use full tile height, even for terrains. */
-  canvas_y
-    += (tileset_full_tile_height(tileset) - tileset_tile_height(tileset)) * zoom;
+  canvas_y = (int) (canvas_y
+                    + (tileset_full_tile_height(tileset)
+                       - tileset_tile_height(tileset)) * zoom);
 
   mapview_layer_iterate(layer) {
     put_one_element(pcanvas, zoom, layer, ptile, nullptr, nullptr, nullptr,
@@ -1565,8 +1579,8 @@ void put_nuke_mushroom_pixmaps(struct tile *ptile)
     (void) tile_to_canvas_pos(&canvas_x, &canvas_y, map_zoom, ptile);
     get_sprite_dimensions(mysprite, &width, &height);
 
-    anim->width = width * map_zoom;
-    anim->height = height * map_zoom;
+    anim->width = (int) (width * map_zoom);
+    anim->height = (int) (height * map_zoom);
     animation_add(anim);
   } else {
     /* We can't count on the return value of tile_to_canvas_pos() since the
@@ -1582,8 +1596,8 @@ void put_nuke_mushroom_pixmaps(struct tile *ptile)
      * the screen and wait 1 second. */
     unqueue_mapview_updates(FALSE);
 
-    canvas_put_sprite_full(mapview.store, canvas_x, canvas_y, mysprite);
-    dirty_rect(canvas_x, canvas_y, width, height);
+    canvas_put_sprite_full(mapview.store, (int) canvas_x, (int) canvas_y, mysprite);
+    dirty_rect((int) canvas_x, (int) canvas_y, width, height);
 
     flush_dirty();
     gui_flush();
@@ -1693,9 +1707,9 @@ static void draw_trade_route_line(const struct tile *ptile1,
     /* XXX: canvas_put_line doesn't currently take map_zoom into account
      * itself, but it probably should? */
     canvas_put_line(mapview.store, pcolor, LINE_BORDER,
-                    lines[i].x + tileset_tile_width(tileset) / 2 * map_zoom,
-                    lines[i].y + tileset_tile_height(tileset) / 2 * map_zoom,
-                    lines[i].width, lines[i].height);
+                    (int) (lines[i].x + tileset_tile_width(tileset) / 2 * map_zoom),
+                    (int) (lines[i].y + tileset_tile_height(tileset) / 2 * map_zoom),
+                    (int) lines[i].width, (int) lines[i].height);
   }
 }
 
@@ -1784,8 +1798,8 @@ void update_map_canvas(int canvas_x, int canvas_y, int width, int height)
     return;
   }
 
-  gui_x0 = mapview.gui_x0 + canvas_x;
-  gui_y0 = mapview.gui_y0 + canvas_y;
+  gui_x0 = (int) (mapview.gui_x0 + canvas_x);
+  gui_y0 = (int) (mapview.gui_y0 + canvas_y);
   full = (canvas_x == 0 && canvas_y == 0
           && width == mapview.store_width
           && height == mapview.store_height);
@@ -1812,7 +1826,7 @@ void update_map_canvas(int canvas_x, int canvas_y, int width, int height)
    * drawing that was done there. */
   canvas_put_rectangle(mapview.store,
                        get_color(tileset, COLOR_MAPVIEW_UNKNOWN),
-                       canvas_x, canvas_y, width / map_zoom, height / map_zoom);
+                       canvas_x, canvas_y, (int) (width / map_zoom), (int) (height / map_zoom));
 
   mapview_layer_iterate(layer) {
     if (layer == LAYER_TILELABEL) {
@@ -1826,7 +1840,8 @@ void update_map_canvas(int canvas_x, int canvas_y, int width, int height)
                            height + (tileset_is_isometric(tileset)
                                      ? (tileset_tile_height(tileset) / 2 * map_zoom) : 0),
                            ptile, pedge, pcorner, gui_x, gui_y, map_zoom) {
-      const int cx = gui_x - mapview.gui_x0, cy = gui_y - mapview.gui_y0;
+      const int cx = (int) (gui_x - mapview.gui_x0);
+      const int cy = (int) (gui_y - mapview.gui_y0);
 
       if (ptile) {
         put_one_tile(mapview.store, layer, ptile, cx, cy, nullptr);
@@ -1944,8 +1959,8 @@ static void show_full_citybar(struct canvas *pcanvas,
   struct sprite *flag = get_city_flag_sprite(tileset, pcity);
   struct sprite *occupy = nullptr;
   int bg_w, bg_h, x, y;
-  const int canvas_x = canvas_x0 + tileset_tile_width(tileset) / 2 * map_zoom;
-  const int canvas_y = canvas_y0 + tileset_citybar_offset_y(tileset) * map_zoom;
+  const int canvas_x = (int) (canvas_x0 + tileset_tile_width(tileset) / 2 * map_zoom);
+  const int canvas_y = (int) (canvas_y0 + tileset_citybar_offset_y(tileset) * map_zoom);
   const int border = 6;
   const enum client_font FONT_CITY_SIZE = FONT_CITY_NAME; /* TODO: new font */
 
@@ -1974,8 +1989,8 @@ static void show_full_citybar(struct canvas *pcanvas,
   /* First: calculate rect dimensions (but not positioning). */
 
   get_sprite_dimensions(bg, &bg_w, &bg_h);
-  bg_w *= map_zoom;
-  bg_h *= map_zoom;
+  bg_w = (int) (bg_w * map_zoom);
+  bg_h = (int) (bg_h * map_zoom);
   get_city_mapview_name_and_growth(pcity, name, sizeof(name),
                                    growth, sizeof(growth),
                                    &growth_color, &production_color);
@@ -2000,9 +2015,11 @@ static void show_full_citybar(struct canvas *pcanvas,
     }
 
     get_flag_dimensions(flag, &flag_rect, tileset_svg_flag_height(tileset));
-    flag_rect.w *= map_zoom; flag_rect.h *= map_zoom;
+    flag_rect.w = (int) (flag_rect.w * map_zoom);
+    flag_rect.h = (int) (flag_rect.h * map_zoom);
     get_sprite_dimensions(occupy, &occupy_rect.w, &occupy_rect.h);
-    occupy_rect.w *= map_zoom; occupy_rect.h *= map_zoom;
+    occupy_rect.w = (int) (occupy_rect.w * map_zoom);
+    occupy_rect.h = (int) (occupy_rect.h * map_zoom);
 
     width1 = (flag_rect.w + occupy_rect.w + name_rect.w
               + 2 * border + size_rect.w);
@@ -2021,7 +2038,8 @@ static void show_full_citybar(struct canvas *pcanvas,
       get_text_size(&prod_rect.w, &prod_rect.h, FONT_CITY_PROD, prod);
 
       get_sprite_dimensions(citybar->shields, &shield_rect.w, &shield_rect.h);
-      shield_rect.w *= map_zoom; shield_rect.h *= map_zoom;
+      shield_rect.w = (int) (shield_rect.w * map_zoom);
+      shield_rect.h = (int) (shield_rect.h * map_zoom);
       width2 += shield_rect.w + prod_rect.w + border;
       height2 = MAX(height2, shield_rect.h);
       height2 = MAX(height2, prod_rect.h + border);
@@ -2030,7 +2048,8 @@ static void show_full_citybar(struct canvas *pcanvas,
     if (should_draw_growth) {
       get_text_size(&growth_rect.w, &growth_rect.h, FONT_CITY_PROD, growth);
       get_sprite_dimensions(citybar->food, &food_rect.w, &food_rect.h);
-      food_rect.w *= map_zoom; food_rect.h *= map_zoom;
+      food_rect.w = (int) (food_rect.w * map_zoom);
+      food_rect.h = (int) (food_rect.h * map_zoom);
       width2 += food_rect.w + growth_rect.w + border;
       height2 = MAX(height2, food_rect.h);
       height2 = MAX(height2, growth_rect.h + border);
@@ -2043,7 +2062,8 @@ static void show_full_citybar(struct canvas *pcanvas,
       get_text_size(&trade_routes_rect.w, &trade_routes_rect.h,
                     FONT_CITY_PROD, trade_routes);
       get_sprite_dimensions(citybar->trade, &trade_rect.w, &trade_rect.h);
-      trade_rect.w *= map_zoom; trade_rect.h *= map_zoom;
+      trade_rect.w = (int) (trade_rect.w * map_zoom);
+      trade_rect.h = (int) (trade_rect.h * map_zoom);
       width2 += trade_rect.w + trade_routes_rect.w + border;
       height2 = MAX(height2, trade_rect.h);
       height2 = MAX(height2, trade_routes_rect.h + border);
@@ -2109,10 +2129,10 @@ static void show_full_citybar(struct canvas *pcanvas,
   /* Draw the city bar's background. */
   for (x = 0; x < *width; x += bg_w) {
     for (y = 0; y < *height; y += bg_h) {
-      canvas_put_sprite(pcanvas, (canvas_x - *width / 2 + x) / map_zoom,
-                        (canvas_y + y) / map_zoom,
+      canvas_put_sprite(pcanvas, (int) ((canvas_x - *width / 2 + x) / map_zoom),
+                        (int) ((canvas_y + y) / map_zoom),
                         bg, 0, 0,
-                        (*width - x) / map_zoom, (*height - y) / map_zoom);
+                        (int) ((*width - x) / map_zoom), (int) ((*height - y) / map_zoom));
     }
   }
 
@@ -2120,8 +2140,8 @@ static void show_full_citybar(struct canvas *pcanvas,
 
   if (gui_options.draw_city_names) {
     canvas_put_flag_sprite(pcanvas,
-                           flag_rect.x / map_zoom, flag_rect.y / map_zoom,
-                           flag_rect.w / map_zoom, flag_rect.h / map_zoom,
+                           (int) (flag_rect.x / map_zoom), (int) (flag_rect.y / map_zoom),
+                           (int) (flag_rect.w / map_zoom), (int) (flag_rect.h / map_zoom),
                            flag);
     /* XXX: canvas_put_line() doesn't currently take map_zoom into account.
      * Should it?
@@ -2132,16 +2152,16 @@ static void show_full_citybar(struct canvas *pcanvas,
                     canvas_y /* / map_zoom */,
                     0, height1 /* / map_zoom */);
     canvas_put_sprite_full(pcanvas,
-                           occupy_rect.x / map_zoom, occupy_rect.y / map_zoom,
+                           (int) (occupy_rect.x / map_zoom), (int) (occupy_rect.y / map_zoom),
                            occupy);
-    canvas_put_text(pcanvas, name_rect.x / map_zoom, name_rect.y / map_zoom,
+    canvas_put_text(pcanvas, (int) (name_rect.x / map_zoom), (int) (name_rect.y / map_zoom),
                     FONT_CITY_NAME,
                     get_color(tileset, COLOR_MAPVIEW_CITYTEXT), name);
     canvas_put_rectangle(pcanvas, owner_color,
-                         (size_rect.x - border / 2) / map_zoom,
-                         canvas_y / map_zoom,
-                         (size_rect.w + border) / map_zoom,
-                         height1 / map_zoom);
+                         (int) ((size_rect.x - border / 2) / map_zoom),
+                         (int) (canvas_y / map_zoom),
+                         (int) ((size_rect.w + border) / map_zoom),
+                         (int) (height1 / map_zoom));
     {
       /* Try to pick a color for city size text that contrasts with
        * player color */
@@ -2150,7 +2170,7 @@ static void show_full_citybar(struct canvas *pcanvas,
         get_color(tileset, COLOR_MAPVIEW_CITYTEXT_DARK)
       };
 
-      canvas_put_text(pcanvas, size_rect.x / map_zoom, size_rect.y / map_zoom,
+      canvas_put_text(pcanvas, (int) (size_rect.x / map_zoom), (int) (size_rect.y / map_zoom),
                       FONT_CITY_NAME,
                       color_best_contrast(owner_color, textcolors,
                                           ARRAY_SIZE(textcolors)), size);
@@ -2161,28 +2181,28 @@ static void show_full_citybar(struct canvas *pcanvas,
 
     if (should_draw_productions) {
       canvas_put_sprite_full(pcanvas,
-                             shield_rect.x / map_zoom, shield_rect.y / map_zoom,
+                             (int) (shield_rect.x / map_zoom), (int) (shield_rect.y / map_zoom),
                              citybar->shields);
-      canvas_put_text(pcanvas, prod_rect.x / map_zoom, prod_rect.y / map_zoom,
+      canvas_put_text(pcanvas, (int) (prod_rect.x / map_zoom), (int) (prod_rect.y / map_zoom),
                       FONT_CITY_PROD,
                       get_color(tileset, production_color), prod);
     }
 
     if (should_draw_trade_routes) {
       canvas_put_sprite_full(pcanvas,
-                             trade_rect.x / map_zoom, trade_rect.y / map_zoom,
+                             (int) (trade_rect.x / map_zoom), (int) (trade_rect.y / map_zoom),
                              citybar->trade);
       canvas_put_text(pcanvas,
-                      trade_routes_rect.x / map_zoom, trade_routes_rect.y / map_zoom,
+                      (int) (trade_routes_rect.x / map_zoom), (int) (trade_routes_rect.y / map_zoom),
                       FONT_CITY_PROD,
                       get_color(tileset, trade_routes_color), trade_routes);
     }
 
     if (should_draw_growth) {
       canvas_put_sprite_full(pcanvas,
-                             food_rect.x / map_zoom, food_rect.y / map_zoom,
+                             (int) (food_rect.x / map_zoom), (int) (food_rect.y / map_zoom),
                              citybar->food);
-      canvas_put_text(pcanvas, growth_rect.x / map_zoom, growth_rect.y / map_zoom,
+      canvas_put_text(pcanvas, (int) (growth_rect.x / map_zoom), (int) (growth_rect.y / map_zoom),
                       FONT_CITY_PROD,
                       get_color(tileset, growth_color), growth);
     }
@@ -2246,8 +2266,8 @@ static void show_small_citybar(struct canvas *pcanvas,
 
   *width = *height = 0;
 
-  canvas_x += tileset_tile_width(tileset) / 2 * map_zoom;
-  canvas_y += tileset_citybar_offset_y(tileset) * map_zoom;
+  canvas_x = (int) (canvas_x + tileset_tile_width(tileset) / 2 * map_zoom);
+  canvas_y = (int) (canvas_y + tileset_citybar_offset_y(tileset) * map_zoom);
 
   get_city_mapview_name_and_growth(pcity, name, sizeof(name),
                                    growth, sizeof(growth), &growth_color,
@@ -2285,15 +2305,15 @@ static void show_small_citybar(struct canvas *pcanvas,
 
     drawposx = canvas_x;
     drawposx -= total_width / 2;
-    canvas_put_text(pcanvas, drawposx / map_zoom, canvas_y / map_zoom,
+    canvas_put_text(pcanvas, (int) (drawposx / map_zoom), (int) (canvas_y / map_zoom),
                     FONT_CITY_NAME,
                     get_color(tileset, COLOR_MAPVIEW_CITYTEXT), name);
     drawposx += name_rect.w;
 
     if (gui_options.draw_city_growth && can_see_inside) {
       drawposx += spacer_width;
-      canvas_put_text(pcanvas, drawposx / map_zoom,
-                      (canvas_y + total_height - growth_rect.h) / map_zoom,
+      canvas_put_text(pcanvas, (int) (drawposx / map_zoom),
+                      (int) ((canvas_y + total_height - growth_rect.h) / map_zoom),
                       FONT_CITY_PROD,
                       get_color(tileset, growth_color), growth);
       drawposx += growth_rect.w;
@@ -2301,8 +2321,8 @@ static void show_small_citybar(struct canvas *pcanvas,
 
     if (gui_options.draw_city_trade_routes && can_see_inside) {
       drawposx += spacer_width;
-      canvas_put_text(pcanvas, drawposx / map_zoom,
-                      (canvas_y + total_height - trade_routes_rect.h) / map_zoom,
+      canvas_put_text(pcanvas, (int) (drawposx / map_zoom),
+                      (int) ((canvas_y + total_height - trade_routes_rect.h) / map_zoom),
                       FONT_CITY_PROD,
                       get_color(tileset, trade_routes_color), trade_routes);
     }
@@ -2320,8 +2340,8 @@ static void show_small_citybar(struct canvas *pcanvas,
     total_width = prod_rect.w;
     total_height = prod_rect.h;
 
-    canvas_put_text(pcanvas, (canvas_x - total_width / 2) / map_zoom,
-                    canvas_y / map_zoom,
+    canvas_put_text(pcanvas, (int) ((canvas_x - total_width / 2) / map_zoom),
+                    (int) (canvas_y / map_zoom),
                     FONT_CITY_PROD,
                     get_color(tileset, production_color), prod);
 
@@ -2370,12 +2390,12 @@ static void show_tile_label(struct canvas *pcanvas,
   const enum client_font FONT_TILE_LABEL = FONT_CITY_NAME; /* TODO: new font */
 #define COLOR_MAPVIEW_TILELABEL COLOR_MAPVIEW_CITYTEXT
 
-  canvas_x += tileset_tile_width(tileset) / 2 * map_zoom;
-  canvas_y += tileset_tilelabel_offset_y(tileset) * map_zoom;
+  canvas_x = (int) (canvas_x + tileset_tile_width(tileset) / 2 * map_zoom);
+  canvas_y = (int) (canvas_y + tileset_tilelabel_offset_y(tileset) * map_zoom);
 
   get_text_size(width, height, FONT_TILE_LABEL, ptile->label);
 
-  canvas_put_text(pcanvas, (canvas_x - * width / 2) / map_zoom, canvas_y / map_zoom,
+  canvas_put_text(pcanvas, (int) ((canvas_x - * width / 2) / map_zoom), (int) (canvas_y / map_zoom),
                   FONT_TILE_LABEL,
                   get_color(tileset, COLOR_MAPVIEW_TILELABEL), ptile->label);
 #undef COLOR_MAPVIEW_TILELABEL
@@ -2387,9 +2407,9 @@ static void show_tile_label(struct canvas *pcanvas,
 void show_city_descriptions(int canvas_base_x, int canvas_base_y,
                             int width_base, int height_base)
 {
-  const int dx = max_desc_width - tileset_tile_width(tileset) * map_zoom;
+  const int dx = (int) (max_desc_width - tileset_tile_width(tileset) * map_zoom);
   const int dy = max_desc_height;
-  const int offset_y = tileset_citybar_offset_y(tileset) * map_zoom;
+  const int offset_y = (int) (tileset_citybar_offset_y(tileset) * map_zoom);
   int new_max_width = max_desc_width, new_max_height = max_desc_height;
 
   if (gui_options.draw_full_citybar && !(gui_options.draw_city_names
@@ -2425,8 +2445,8 @@ void show_city_descriptions(int canvas_base_x, int canvas_base_y,
                          mapview.gui_y0 + canvas_base_y - dy,
                          width_base + dx, height_base + dy - offset_y,
                          ptile, pedge, pcorner, gui_x, gui_y, map_zoom) {
-    const int canvas_x = gui_x - mapview.gui_x0;
-    const int canvas_y = gui_y - mapview.gui_y0;
+    const int canvas_x = (int) (gui_x - mapview.gui_x0);
+    const int canvas_y = (int) (gui_y - mapview.gui_y0);
 
     if (ptile && tile_city(ptile)) {
       int width = 0, height = 0;
@@ -2461,7 +2481,7 @@ void show_city_descriptions(int canvas_base_x, int canvas_base_y,
 void show_tile_labels(int canvas_base_x, int canvas_base_y,
                       int width_base, int height_base)
 {
-  const int dx = max_label_width - tileset_tile_width(tileset) * map_zoom;
+  const int dx = (int) (max_label_width - tileset_tile_width(tileset) * map_zoom);
   const int dy = max_label_height;
   int new_max_width = max_label_width, new_max_height = max_label_height;
 
@@ -2469,8 +2489,8 @@ void show_tile_labels(int canvas_base_x, int canvas_base_y,
                          mapview.gui_y0 + canvas_base_y - dy,
                          width_base + dx, height_base + dy,
                          ptile, pedge, pcorner, gui_x, gui_y, map_zoom) {
-    const int canvas_x = gui_x - mapview.gui_x0;
-    const int canvas_y = gui_y - mapview.gui_y0;
+    const int canvas_x = (int) (gui_x - mapview.gui_x0);
+    const int canvas_y = (int) (gui_y - mapview.gui_y0);
 
     if (ptile && ptile->label != nullptr) {
       int width = 0, height = 0;
@@ -2520,14 +2540,14 @@ void draw_segment(struct tile *src_tile, enum direction8 dir)
    * itself, but it probably should? If so this will need adjusting */
   canvas_put_line(mapview.store,
                   get_color(tileset, COLOR_MAPVIEW_GOTO), LINE_GOTO,
-                  canvas_x, canvas_y, canvas_dx, canvas_dy);
+                  (int) canvas_x, (int) canvas_y, (int) canvas_dx, (int) canvas_dy);
 
   /* The actual area drawn will extend beyond the base rectangle, since
    * the goto lines have width. */
-  dirty_rect(MIN(canvas_x, canvas_x + canvas_dx) - GOTO_WIDTH,
-             MIN(canvas_y, canvas_y + canvas_dy) - GOTO_WIDTH,
-             ABS(canvas_dx) + 2 * GOTO_WIDTH,
-             ABS(canvas_dy) + 2 * GOTO_WIDTH);
+  dirty_rect((int) (MIN(canvas_x, canvas_x + canvas_dx) - GOTO_WIDTH),
+             (int) (MIN(canvas_y, canvas_y + canvas_dy) - GOTO_WIDTH),
+             (int) (ABS(canvas_dx) + 2 * GOTO_WIDTH),
+             (int) (ABS(canvas_dy) + 2 * GOTO_WIDTH));
 
   /* It is possible that the mapview wraps between the source and dest
    * tiles. In this case they will not be next to each other; they'll be
@@ -2561,8 +2581,8 @@ void decrease_unit_hp_smooth(struct unit *punit0, int hp0,
     struct unit *winning_unit;
     int winner_end_hp;
     int loser_end_hp;
-    int aw = tileset_tile_width(tileset) * map_zoom;
-    int ah = tileset_tile_height(tileset) * map_zoom;
+    int aw = (int) (tileset_tile_width(tileset) * map_zoom);
+    int ah = (int) (tileset_tile_height(tileset) * map_zoom);
 
     if (losing_unit == punit1) {
       winning_unit = punit0;
@@ -2639,9 +2659,9 @@ void decrease_unit_hp_smooth(struct unit *punit0, int hp0,
       refresh_unit_mapcanvas(losing_unit, unit_tile(losing_unit), FALSE, FALSE);
       unqueue_mapview_updates(FALSE);
       canvas_copy(mapview.tmp_store, mapview.store,
-                  canvas_x, canvas_y, canvas_x, canvas_y,
-                  tileset_tile_width(tileset) * map_zoom,
-                  tileset_tile_height(tileset) * map_zoom);
+                  (int) canvas_x, (int) canvas_y, (int) canvas_x, (int) canvas_y,
+                  (int) (tileset_tile_width(tileset) * map_zoom),
+                  (int) (tileset_tile_height(tileset) * map_zoom));
 
       for (i = 0; i < num_tiles_explode_unit; i++) {
         int w, h;
@@ -2654,17 +2674,19 @@ void decrease_unit_hp_smooth(struct unit *punit0, int hp0,
          * complete thing onto the map canvas window. This avoids
          * flickering. */
         canvas_copy(mapview.store, mapview.tmp_store,
-                    canvas_x, canvas_y, canvas_x, canvas_y,
-                    tileset_tile_width(tileset) * map_zoom,
-                    tileset_tile_height(tileset) * map_zoom);
+                    (int) canvas_x, (int) canvas_y, (int) canvas_x, (int) canvas_y,
+                    (int) (tileset_tile_width(tileset) * map_zoom),
+                    (int) (tileset_tile_height(tileset) * map_zoom));
         canvas_put_sprite_full(mapview.store,
-                               canvas_x + tileset_tile_width(tileset) / 2 * map_zoom
-                               - w / 2,
-                               canvas_y + tileset_tile_height(tileset) / 2 * map_zoom
-                               - h / 2,
+                               (int) (canvas_x
+                                      + tileset_tile_width(tileset) / 2 * map_zoom
+                                      - w / 2),
+                               (int) (canvas_y
+                                      + tileset_tile_height(tileset) / 2 * map_zoom
+                                      - h / 2),
                                sprite);
-        dirty_rect(canvas_x, canvas_y, tileset_tile_width(tileset) * map_zoom,
-                   tileset_tile_height(tileset) * map_zoom);
+        dirty_rect((int) canvas_x, (int) canvas_y, (int) (tileset_tile_width(tileset) * map_zoom),
+                   (int) (tileset_tile_height(tileset) * map_zoom));
 
         flush_dirty();
         gui_flush();
@@ -2727,8 +2749,8 @@ void move_unit_map_canvas(struct unit *punit,
     /* Bring the backing store up to date, but don't flush. */
     unqueue_mapview_updates(FALSE);
 
-    tuw = tileset_unit_width(tileset) * map_zoom;
-    tuh = tileset_unit_height(tileset) * map_zoom;
+    tuw = (int) (tileset_unit_width(tileset) * map_zoom);
+    tuh = (int) (tileset_unit_height(tileset) * map_zoom);
 
     if (frame_by_frame_animation) {
       struct animation *anim = fc_malloc(sizeof(struct animation));
@@ -2758,8 +2780,8 @@ void move_unit_map_canvas(struct unit *punit,
 
         mytime = MIN(asecs, timing_sec);
 
-        new_x = start_x + canvas_dx * (mytime / timing_sec);
-        new_y = start_y + canvas_dy * (mytime / timing_sec);
+        new_x = (int) (start_x + canvas_dx * (mytime / timing_sec));
+        new_y = (int) (start_y + canvas_dy * (mytime / timing_sec));
 
         if (new_x != prev_x || new_y != prev_y) {
           /* Backup the canvas store to the temp store. */
@@ -3144,13 +3166,13 @@ void unqueue_mapview_updates(bool write_to_screen)
 
             xl += area[i].dx;
             yt += area[i].dy;
-            xr = xl + area[i].w;
-            yb = yt + area[i].h;
+            xr = (int) (xl + area[i].w);
+            yb = (int) (yt + area[i].h);
 
             if (xr > 0 && xl < mapview.width
                 && yb > 0 && yt < mapview.height) {
-              min_x = MIN(min_x, xl);
-              min_y = MIN(min_y, yt);
+              min_x = (int) MIN(min_x, xl);
+              min_y = (int) MIN(min_y, yt);
               max_x = MAX(max_x, xr);
               max_y = MAX(max_y, yb);
             }
@@ -3233,8 +3255,8 @@ void get_city_mapview_name_and_growth(struct city *pcity,
 ****************************************************************************/
 static bool can_do_cached_drawing(void)
 {
-  const int W = tileset_tile_width(tileset) * map_zoom;
-  const int H = tileset_tile_height(tileset) * map_zoom;
+  const int W = (int) (tileset_tile_width(tileset) * map_zoom);
+  const int H = (int) (tileset_tile_height(tileset) * map_zoom);
   int w = mapview.store_width, h = mapview.store_height;
 
   /* If the mapview window is too large, cached drawing is not possible.
@@ -3600,12 +3622,12 @@ bool map_canvas_resized(int width, int height)
   int old_tile_width = mapview.tile_width;
   int old_tile_height = mapview.tile_height;
   int old_width = mapview.width, old_height = mapview.height;
-  int tile_width = (width + tileset_tile_width(tileset) * map_zoom - 1) /
-    (tileset_tile_width(tileset) * map_zoom);
-  int tile_height = (height + tileset_tile_height(tileset) * map_zoom - 1) /
-    (tileset_tile_height(tileset) * map_zoom);
-  int full_width = tile_width * tileset_tile_width(tileset) * map_zoom;
-  int full_height = tile_height * tileset_tile_height(tileset) * map_zoom;
+  int tile_width = (int) ((width + tileset_tile_width(tileset) * map_zoom - 1) /
+                          (tileset_tile_width(tileset) * map_zoom));
+  int tile_height = (int) ((height + tileset_tile_height(tileset) * map_zoom - 1) /
+                           (tileset_tile_height(tileset) * map_zoom));
+  int full_width = (int) (tile_width * tileset_tile_width(tileset) * map_zoom);
+  int full_height = (int) (tile_height * tileset_tile_height(tileset) * map_zoom);
   bool tile_size_changed, size_changed, redrawn = FALSE;
 
   /* Resized */
@@ -3636,7 +3658,7 @@ bool map_canvas_resized(int width, int height)
     canvas_mapview_init(mapview.store);
     canvas_put_rectangle(mapview.store,
                          get_color(tileset, COLOR_MAPVIEW_UNKNOWN),
-                         0, 0, full_width / mouse_zoom, full_height / mouse_zoom);
+                         0, 0, (int) (full_width / mouse_zoom), (int) (full_height / mouse_zoom));
 
     mapview.tmp_store = canvas_create(full_width, full_height);
     canvas_set_zoom(mapview.tmp_store, map_zoom);
@@ -3888,8 +3910,8 @@ static struct color *link_mark_color(const struct link_mark *pmark)
 ****************************************************************************/
 static void link_mark_draw(const struct link_mark *pmark)
 {
-  int width = tileset_tile_width(tileset) * map_zoom;
-  int height = tileset_tile_height(tileset) * map_zoom;
+  int width = (int) (tileset_tile_width(tileset) * map_zoom);
+  int height = (int) (tileset_tile_height(tileset) * map_zoom);
   int xd = width / 20, yd = height / 20;
   int xlen = width / 3, ylen = height / 3;
   float canvas_x, canvas_y;
@@ -3901,10 +3923,10 @@ static void link_mark_draw(const struct link_mark *pmark)
     return;
   }
 
-  x_left = canvas_x + xd;
-  x_right = canvas_x + width - xd;
-  y_top = canvas_y + yd;
-  y_bottom = canvas_y + height - yd;
+  x_left = (int) (canvas_x + xd);
+  x_right = (int) (canvas_x + width - xd);
+  y_top = (int) (canvas_y + yd);
+  y_bottom = (int) (canvas_y + height - yd);
 
   /* XXX: canvas_put_line() doesn't currently take map_zoom into account
    * itself, but it probably should? If so these will need adjusting */

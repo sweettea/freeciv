@@ -76,10 +76,10 @@ void generate_citydlg_dimensions(void)
     map_to_gui_vector(get_tileset(), 1.0, &canvas_x, &canvas_y,
                       CITY_ABS2REL(city_x), CITY_ABS2REL(city_y));
 
-    min_x = MIN(canvas_x, min_x);
-    max_x = MAX(canvas_x, max_x);
-    min_y = MIN(canvas_y, min_y);
-    max_y = MAX(canvas_y, max_y);
+    min_x = (int) MIN(canvas_x, min_x);
+    max_x = (int) MAX(canvas_x, max_x);
+    min_y = (int) MIN(canvas_y, min_y);
+    max_y = (int) MAX(canvas_y, max_y);
   } city_map_iterate_without_index_end;
 
   citydlg_map_width = max_x - min_x + tileset_tile_width(get_tileset());
@@ -171,8 +171,8 @@ bool canvas_to_city_pos(int *city_x, int *city_y, int city_radius_sq,
                                                                         \
   gui_rect_iterate_coord(_x##_0, _y##_0, _x##_w, _y##_h,                \
                          ptile, pedge, pcorner, _x##_g, _y##_g, 1.0) {  \
-    const int _x = _x##_g - _x##_0;                                     \
-    const int _y = _y##_g - _y##_0;                                     \
+    const int _x = (int) (_x##_g - _x##_0);                             \
+    const int _y = (int) (_y##_g - _y##_0);                             \
     {
 
 #define citydlg_iterate_end                                             \
@@ -820,7 +820,7 @@ void get_city_dialog_output_text(const struct city *pcity,
                               EFT_OUTPUT_BONUS_ABSOLUTE};
 
     {
-      int base = city_sum_total(sum), bonus = 100;
+      int base = (int) city_sum_total(sum), bonus = 100;
       struct effect_list *plist = effect_list_new();
 
       (void) get_city_bonus_effects(plist, pcity, output, eft[priority]);
@@ -876,7 +876,7 @@ void get_city_dialog_output_text(const struct city *pcity,
      * taxed outputs, such as 'science waste', as our total so far includes
      * contributions taxed from trade, whereas the equivalent bit in
      * set_city_production() does not */
-    if (city_waste(pcity, otype, city_sum_total(sum), wastetypes)
+    if (city_waste(pcity, otype, (int) city_sum_total(sum), wastetypes)
         == pcity->waste[otype]) {
       /* Our calculation matches the server's, so we trust our breakdown. */
       city_sum_add_if_nonzero(sum, -wastetypes[OLOSS_SIZE],
