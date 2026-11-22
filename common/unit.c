@@ -2226,7 +2226,7 @@ int hp_gain_coord(const struct unit *punit)
   hp = MAX(hp, min);
 
   /* Regen2 effects that apply after there's at least Min HP */
-  hp += ceil(base / 10) * get_unit_bonus(punit, EFT_HP_REGEN_2) / 10;
+  hp += (base + 9) / 10 * get_unit_bonus(punit, EFT_HP_REGEN_2) / 10;
 
   return MAX(hp, 0);
 }
