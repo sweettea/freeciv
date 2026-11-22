@@ -268,12 +268,12 @@ GtkWidget *create_main_page(void)
 
     if (sh < (space_needed + 0.2 * height)) {
       /* Screen is simply too small, use minimum scale */
-      scale = 0.2;
+      scale = 0.2f;
     } else  {
-      scale = (double)(sh - space_needed) / height;
+      scale = (float) ((double)(sh - space_needed) / height);
     }
-    height *= scale;
-    width *= scale;
+    height = (int) (height * scale);
+    width = (int) (width * scale);
     intro = sprite_scale(intro_in, width, height);
     free_sprite(intro_in);
   } else {
@@ -1992,7 +1992,7 @@ static gboolean connection_list_event(GtkWidget *widget,
   if ((1 != event->button && 3 != event->button)
       || GDK_BUTTON_PRESS != event->type
       || !gtk_tree_view_get_path_at_pos(tree,
-                                        event->x, event->y,
+                                        (gint) event->x, (gint) event->y,
                                         &path, NULL, NULL, NULL)) {
     return FALSE;
   }

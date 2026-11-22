@@ -252,7 +252,7 @@ static gboolean timer_callback(gpointer data)
     }
   }
 
-  g_timeout_add(seconds * 1000, timer_callback, NULL);
+  g_timeout_add((guint) (seconds * 1000), timer_callback, NULL);
 
   return FALSE;
 }
@@ -684,9 +684,9 @@ static gboolean mouse_scroll_mapcanvas(GtkWidget *w, GdkEventScroll *ev)
     gtk_widget_grab_focus(map_canvas);
   }
 
-  update_line(ev->x, ev->y);
+  update_line((int) ev->x, (int) ev->y);
   if (rbutton_down && (ev->state & GDK_BUTTON3_MASK)) {
-    update_selection_rectangle(ev->x, ev->y);
+    update_selection_rectangle((float) ev->x, (float) ev->y);
   }
 
   if (keyboardless_goto_button_down && hover_state == HOVER_NONE) {

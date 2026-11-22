@@ -259,7 +259,8 @@ static gboolean meswin_dialog_button_press_callback(GtkWidget *widget,
     return FALSE;
   }
 
-  if (!gtk_tree_view_get_path_at_pos(GTK_TREE_VIEW(widget), ev->x, ev->y,
+  if (!gtk_tree_view_get_path_at_pos(GTK_TREE_VIEW(widget),
+                                     (gint) ev->x, (gint) ev->y,
                                      &path, NULL, NULL, NULL)) {
     return TRUE;
   }

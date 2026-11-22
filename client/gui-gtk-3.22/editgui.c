@@ -943,7 +943,7 @@ gboolean handle_edit_mouse_button_press(GdkEventButton *ev)
     return TRUE;
   }
 
-  editor_mouse_button_press(ev->x, ev->y,
+  editor_mouse_button_press((int) ev->x, (int) ev->y,
                             convert_mouse_button(ev->button),
                             convert_modifiers(ev->state));
 
@@ -959,7 +959,7 @@ gboolean handle_edit_mouse_button_release(GdkEventButton *ev)
     return TRUE;
   }
 
-  editor_mouse_button_release(ev->x, ev->y,
+  editor_mouse_button_release((int) ev->x, (int) ev->y,
                               convert_mouse_button(ev->button),
                               convert_modifiers(ev->state));
   return TRUE;
@@ -970,7 +970,7 @@ gboolean handle_edit_mouse_button_release(GdkEventButton *ev)
 ****************************************************************************/
 gboolean handle_edit_mouse_move(GdkEventMotion *ev)
 {
-  editor_mouse_move(ev->x, ev->y, convert_modifiers(ev->state));
+  editor_mouse_move((int) ev->x, (int) ev->y, convert_modifiers(ev->state));
   return TRUE;
 }
 

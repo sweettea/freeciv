@@ -2987,7 +2987,7 @@ static gboolean citizens_callback(GtkWidget *w, GdkEventButton *ev,
     /* no citizen that far to the right */
     return FALSE;
   }
-  citnum = MIN(city_size_get(pcity) - 1, ev->x / pdialog->cwidth);
+  citnum = (int) MIN(city_size_get(pcity) - 1, ev->x / pdialog->cwidth);
 
   city_rotate_specialist(pcity, citnum);
 
@@ -3152,8 +3152,8 @@ static gboolean button_down_citymap(GtkWidget *w, GdkEventButton *ev,
     return FALSE;
   }
 
-  canvas_x = ev->x * (double)canvas_width / (double)CITYMAP_WIDTH;
-  canvas_y = ev->y * (double)canvas_height / (double)CITYMAP_HEIGHT;
+  canvas_x = (int) (ev->x * (double)canvas_width / (double)CITYMAP_WIDTH);
+  canvas_y = (int) (ev->y * (double)canvas_height / (double)CITYMAP_HEIGHT);
 
   if (canvas_to_city_pos(&city_x, &city_y,
                          city_map_radius_sq_get(pdialog->pcity),

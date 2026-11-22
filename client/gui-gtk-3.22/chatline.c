@@ -604,7 +604,8 @@ static gboolean event_after(GtkWidget *text_view, GdkEventButton *event)
 
   gtk_text_view_window_to_buffer_coords(GTK_TEXT_VIEW (text_view),
                                         GTK_TEXT_WINDOW_WIDGET,
-                                        event->x, event->y, &x, &y);
+                                        (gint) event->x, (gint) event->y,
+                                        &x, &y);
 
   gtk_text_view_get_iter_at_location(GTK_TEXT_VIEW(text_view), &iter, x, y);
 
@@ -733,7 +734,8 @@ static gboolean motion_notify_event(GtkWidget *text_view,
 
   gtk_text_view_window_to_buffer_coords(GTK_TEXT_VIEW(text_view),
                                         GTK_TEXT_WINDOW_WIDGET,
-                                        event->x, event->y, &x, &y);
+                                        (gint) event->x, (gint) event->y,
+                                        &x, &y);
   set_cursor_if_appropriate(GTK_TEXT_VIEW(text_view), x, y);
 
   return FALSE;

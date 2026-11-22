@@ -101,7 +101,7 @@ static void popupinfo_positioning_callback(GtkWidget *w, GtkAllocation *alloc,
 
       y = CLIP(miny, y, maxy - alloc->height);
 
-      gtk_window_move(GTK_WINDOW(w), x - alloc->width, y);
+      gtk_window_move(GTK_WINDOW(w), (gint) (x - alloc->width), (gint) y);
     } else {
       /* left part of the map */
       x += minx + tileset_tile_width(tileset);
@@ -109,7 +109,7 @@ static void popupinfo_positioning_callback(GtkWidget *w, GtkAllocation *alloc,
 
       y = CLIP(miny, y, maxy - alloc->height);
 
-      gtk_window_move(GTK_WINDOW(w), x, y);
+      gtk_window_move(GTK_WINDOW(w), (gint) x, (gint) y);
     }
   }
 }
@@ -143,8 +143,8 @@ static void popit(GdkEventButton *ev, struct tile *ptile)
     g_signal_connect(p, "destroy",
                      G_CALLBACK(popupinfo_popdown_callback), NULL);
 
-    mousepos.x = ev->x;
-    mousepos.y = ev->y;
+    mousepos.x = (int) ev->x;
+    mousepos.y = (int) ev->y;
 
     g_signal_connect(p, "size-allocate",
                      G_CALLBACK(popupinfo_positioning_callback),
@@ -225,10 +225,10 @@ gboolean butt_release_mapcanvas(GtkWidget *w, GdkEventButton *ev, gpointer data)
   }
 
   if (ev->button == 1 || ev->button == 3) {
-    release_goto_button(ev->x, ev->y);
+    release_goto_button((int) ev->x, (int) ev->y);
   }
   if (ev->button == 3 && (rbutton_down || hover_state != HOVER_NONE))  {
-    release_right_button(ev->x, ev->y,
+    release_right_button((int) ev->x, (int) ev->y,
                          (ev->state & GDK_SHIFT_MASK) != 0);
   }
 
@@ -253,7 +253,7 @@ gboolean butt_down_mapcanvas(GtkWidget *w, GdkEventButton *ev, gpointer data)
   }
 
   gtk_widget_grab_focus(map_canvas);
-  ptile = canvas_pos_to_tile(ev->x, ev->y, mouse_zoom);
+  ptile = canvas_pos_to_tile((float) ev->x, (float) ev->y, mouse_zoom);
   pcity = ptile ? tile_city(ptile) : NULL;
 
   switch (ev->button) {
@@ -262,13 +262,13 @@ gboolean butt_down_mapcanvas(GtkWidget *w, GdkEventButton *ev, gpointer data)
 
     /* <SHIFT> + <CONTROL> + LMB : Adjust workers. */
     if ((ev->state & GDK_SHIFT_MASK) && (ev->state & GDK_CONTROL_MASK)) {
-      adjust_workers_button_pressed(ev->x, ev->y);
+      adjust_workers_button_pressed((int) ev->x, (int) ev->y);
     } else if (ev->state & GDK_CONTROL_MASK) {
       /* <CONTROL> + LMB : Quickselect a sea unit. */
-      action_button_pressed(ev->x, ev->y, SELECT_SEA);
+      action_button_pressed((int) ev->x, (int) ev->y, SELECT_SEA);
     } else if (ptile && (ev->state & GDK_SHIFT_MASK)) {
       /* <SHIFT> + LMB: Append focus unit. */
-      action_button_pressed(ev->x, ev->y, SELECT_APPEND);
+      action_button_pressed((int) ev->x, (int) ev->y, SELECT_APPEND);
     } else if (ptile && (ev->state & GDK_MOD1_MASK)) {
       /* <ALT> + LMB: popit (same as middle-click) */
       /* FIXME: we need a general mechanism for letting freeciv work with
@@ -285,7 +285,7 @@ gboolean butt_down_mapcanvas(GtkWidget *w, GdkEventButton *ev, gpointer data)
       infra_placement_set_tile(ptile);
     } else {
       /* Plain LMB click. */
-      action_button_pressed(ev->x, ev->y, SELECT_POPUP);
+      action_button_pressed((int) ev->x, (int) ev->y, SELECT_POPUP);
     }
     break;
 
@@ -293,7 +293,7 @@ gboolean butt_down_mapcanvas(GtkWidget *w, GdkEventButton *ev, gpointer data)
 
     /* <CONTROL> + MMB: Wake up sentries. */
     if (ev->state & GDK_CONTROL_MASK) {
-      wakeup_button_pressed(ev->x, ev->y);
+      wakeup_button_pressed((int) ev->x, (int) ev->y);
     } else if (ptile) {
       /* Plain Middle click. */
       popit(ev, ptile);
@@ -309,7 +309,7 @@ gboolean butt_down_mapcanvas(GtkWidget *w, GdkEventButton *ev, gpointer data)
       inputline_make_chat_link(ptile, (ev->state & GDK_SHIFT_MASK) != 0);
     } else if ((ev->state & GDK_SHIFT_MASK) && (ev->state & GDK_MOD1_MASK)) {
       /* <SHIFT> + <ALT> + RMB : Show/hide workers. */
-      key_city_overlay(ev->x, ev->y);
+      key_city_overlay((int) ev->x, (int) ev->y);
     } else if ((ev->state & GDK_SHIFT_MASK) && (ev->state & GDK_CONTROL_MASK)
                && pcity != NULL) {
       /* <SHIFT + CONTROL> + RMB: Paste Production. */
@@ -323,7 +323,7 @@ gboolean butt_down_mapcanvas(GtkWidget *w, GdkEventButton *ev, gpointer data)
       /* Already done the copy */
     } else if (ev->state & GDK_CONTROL_MASK) {
       /* <CONTROL> + RMB : Quickselect a land unit. */
-      action_button_pressed(ev->x, ev->y, SELECT_LAND);
+      action_button_pressed((int) ev->x, (int) ev->y, SELECT_LAND);
     } else {
       /* Plain RMB click. Area selection. */
       /*  A foolproof user will depress button on canvas,
@@ -331,12 +331,12 @@ gboolean butt_down_mapcanvas(GtkWidget *w, GdkEventButton *ev, gpointer data)
        *  to find rectangle still active.
        */
       if (rectangle_active) {
-        release_right_button(ev->x, ev->y,
+        release_right_button((int) ev->x, (int) ev->y,
                              (ev->state & GDK_SHIFT_MASK) != 0);
         return TRUE;
       }
       if (hover_state == HOVER_NONE) {
-        anchor_selection_rectangle(ev->x, ev->y);
+        anchor_selection_rectangle((int) ev->x, (int) ev->y);
         rbutton_down = TRUE; /* causes rectangle updates */
       }
     }
@@ -414,17 +414,18 @@ gboolean move_mapcanvas(GtkWidget *w, GdkEventMotion *ev, gpointer data)
     return handle_edit_mouse_move(ev);
   }
 
-  cur_x = ev->x;
-  cur_y = ev->y;
-  update_line(ev->x, ev->y);
+  cur_x = (gint) ev->x;
+  cur_y = (gint) ev->y;
+  update_line((int) ev->x, (int) ev->y);
   if (rbutton_down && (ev->state & GDK_BUTTON3_MASK)) {
-    update_selection_rectangle(ev->x, ev->y);
+    update_selection_rectangle((float) ev->x, (float) ev->y);
   }
 
   if (keyboardless_goto_button_down && hover_state == HOVER_NONE) {
-    maybe_activate_keyboardless_goto(ev->x, ev->y);
+    maybe_activate_keyboardless_goto((int) ev->x, (int) ev->y);
   }
-  control_mouse_cursor(canvas_pos_to_tile(ev->x, ev->y, mouse_zoom));
+  control_mouse_cursor(canvas_pos_to_tile((float) ev->x, (float) ev->y,
+                                          mouse_zoom));
 
   return TRUE;
 }
@@ -447,7 +448,8 @@ gboolean leave_mapcanvas(GtkWidget *widget, GdkEventCrossing *event)
   if (!map_is_empty()
       && event->x >= 0 && event->y >= 0
       && event->x < mapview.width && event->y < mapview.height) {
-    control_mouse_cursor(canvas_pos_to_tile(event->x, event->y,
+    control_mouse_cursor(canvas_pos_to_tile((float) event->x,
+                                            (float) event->y,
                                             mouse_zoom));
   } else {
     update_mouse_cursor(CURSOR_DEFAULT);
@@ -462,7 +464,7 @@ gboolean leave_mapcanvas(GtkWidget *widget, GdkEventCrossing *event)
 **************************************************************************/
 gboolean move_overviewcanvas(GtkWidget *w, GdkEventMotion *ev, gpointer data)
 {
-  overview_update_line(ev->x, ev->y);
+  overview_update_line((int) ev->x, (int) ev->y);
 
   return TRUE;
 }
@@ -478,7 +480,7 @@ gboolean butt_down_overviewcanvas(GtkWidget *w, GdkEventButton *ev, gpointer dat
     return TRUE; /* Double-clicks? Triple-clicks? No thanks! */
   }
 
-  overview_to_map_pos(&xtile, &ytile, ev->x, ev->y);
+  overview_to_map_pos(&xtile, &ytile, (int) ev->x, (int) ev->y);
 
   if (can_client_change_view() && (ev->button == 3)) {
     center_tile_mapcanvas(map_pos_to_tile(&(wld.map), xtile, ytile));

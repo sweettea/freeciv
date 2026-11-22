@@ -603,10 +603,10 @@ void pixmap_put_overlay_tile_draw(struct canvas *pcanvas,
          * (1-bright) transparency. */
         if (!is_bigendian()) {
           mask_out[(j * sswidth + i) * 4 + 3]
-            = (1-bright) * mask_in[(j * sswidth + i) * 4 + 3];
+            = (unsigned char) ((1-bright) * mask_in[(j * sswidth + i) * 4 + 3]);
         } else {
           mask_out[(j * sswidth + i) * 4 + 0]
-            = (1-bright) * mask_in[(j * sswidth + i) * 4 + 0];
+            = (unsigned char) ((1-bright) * mask_in[(j * sswidth + i) * 4 + 0]);
         }
       }
     }
@@ -646,7 +646,8 @@ void put_cross_overlay_tile(struct tile *ptile)
 
   if (tile_to_canvas_pos(&canvas_x, &canvas_y, map_zoom, ptile)) {
     pixmap_put_overlay_tile(gtk_widget_get_window(map_canvas), map_zoom,
-			    canvas_x / map_zoom, canvas_y / map_zoom,
+			    (int) (canvas_x / map_zoom),
+			    (int) (canvas_y / map_zoom),
 			    get_attention_crosshair_sprite(tileset));
   }
 }
@@ -729,9 +730,9 @@ void scrollbar_jump_callback(GtkAdjustment *adj, gpointer hscrollbar)
   get_mapview_scroll_pos(&scroll_x, &scroll_y);
 
   if (hscrollbar) {
-    scroll_x = gtk_adjustment_get_value(adj);
+    scroll_x = (int) gtk_adjustment_get_value(adj);
   } else {
-    scroll_y = gtk_adjustment_get_value(adj);
+    scroll_y = (int) gtk_adjustment_get_value(adj);
   }
 
   set_mapview_scroll_pos(scroll_x, scroll_y, mouse_zoom);

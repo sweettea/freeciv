@@ -147,7 +147,7 @@ static gboolean button_press_callback(GtkTreeView *view, GdkEventButton *ev,
   GtkTreeViewColumn *column;
 
   if (gtk_tree_view_get_path_at_pos(GTK_TREE_VIEW(view),
-	ev->x, ev->y, &path, &column, NULL, NULL)) {
+	(gint) ev->x, (gint) ev->y, &path, &column, NULL, NULL)) {
     if (ev->type == GDK_BUTTON_PRESS) {
       cma_activate_preset_callback(view, path, column, data);
     } else if (ev->type == GDK_2BUTTON_PRESS) {

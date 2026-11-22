@@ -199,7 +199,8 @@ static gboolean science_diagram_button_release_callback(GtkWidget *widget,
 {
   const struct research *presearch = research_get(client_player());
   struct reqtree *reqtree = g_object_get_data(G_OBJECT(widget), "reqtree");
-  Tech_type_id tech = get_tech_on_reqtree(reqtree, event->x, event->y);
+  Tech_type_id tech = get_tech_on_reqtree(reqtree, (int) event->x,
+                                          (int) event->y);
 
   if (tech == A_NONE) {
     return TRUE;
