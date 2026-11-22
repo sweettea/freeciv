@@ -510,7 +510,7 @@ bool adv_data_phase_init(struct player *pplayer, bool is_new_phase)
   adv->shield_priority = SHIELD_WEIGHTING;
   if (adv_wants_science(pplayer)) {
     adv->luxury_priority = 1;
-    adv->science_priority = TRADE_WEIGHTING * 1.2;
+    adv->science_priority = (int) (TRADE_WEIGHTING * 1.2);
   } else {
     adv->luxury_priority = TRADE_WEIGHTING;
     adv->science_priority = 1;
@@ -520,7 +520,7 @@ bool adv_data_phase_init(struct player *pplayer, bool is_new_phase)
   adv->unhappy_priority = TRADE_WEIGHTING; /* Danger */
   adv->angry_priority = TRADE_WEIGHTING * 3; /* Grave danger */
   adv->pollution_priority = POLLUTION_WEIGHTING;
-  adv->infra_priority = INFRA_WEIGHTING;
+  adv->infra_priority = (int) INFRA_WEIGHTING;
 
   /* Research want */
   if (is_future_tech(research_get(pplayer)->researching)
