@@ -178,7 +178,7 @@ static void rates_set_values(int tax, int no_tax_scroll,
 **************************************************************************/
 static void rates_changed_callback(GtkWidget *range)
 {
-  int percent = gtk_range_get_value(GTK_RANGE(range));
+  int percent = (int) gtk_range_get_value(GTK_RANGE(range));
 
   if (range == rates_tax_scale) {
     int tax_value;
@@ -240,7 +240,7 @@ static void multipliers_command_callback(GtkWidget *w, gint response_id)
   if (response_id == GTK_RESPONSE_OK && can_client_issue_orders()) {
     multipliers_iterate(m) {
       Multiplier_type_id i = multiplier_index(m);
-      int value = gtk_range_get_value(GTK_RANGE(multipliers_scale[i]));
+      int value = (int) gtk_range_get_value(GTK_RANGE(multipliers_scale[i]));
 
       mul.multipliers[i] = scale_to_mult(m, value);
     } multipliers_iterate_end;

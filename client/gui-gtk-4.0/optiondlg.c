@@ -209,7 +209,7 @@ static gboolean option_button_press_callback(GtkGestureClick *gesture,
   GMenu *menu;
   GActionGroup *group;
   GSimpleAction *act;
-  GdkRectangle rect = { .x = x, .y = y, .width = 1, .height = 1};
+  GdkRectangle rect = { .x = (int) x, .y = (int) y, .width = 1, .height = 1};
 
   if (!option_is_changeable(poption)) {
     return FALSE;

@@ -274,12 +274,12 @@ GtkWidget *create_main_page(void)
 
     if (sh < (space_needed + 0.2 * height)) {
       /* Screen is simply too small, use minimum scale */
-      scale = 0.2;
+      scale = 0.2f;
     } else  {
-      scale = (double)(sh - space_needed) / height;
+      scale = (float) ((double)(sh - space_needed) / height);
     }
-    height *= scale;
-    width *= scale;
+    height = (int) (height * scale);
+    width = (int) (width * scale);
     intro = sprite_scale(intro_in, width, height);
     free_sprite(intro_in);
   } else {
@@ -2072,7 +2072,7 @@ static gboolean connect_list_left_button(GtkGestureClick *gesture,
   GtkTreeSelection *selection = gtk_tree_view_get_selection(tree);
 
   if (!gtk_tree_view_get_path_at_pos(tree,
-                                     x, y,
+                                     (int) x, (int) y,
                                      &path, NULL, NULL, NULL)) {
     return FALSE;
   }
@@ -2107,9 +2107,11 @@ static gboolean connect_list_right_button(GtkGestureClick *gesture,
   struct player *pplayer;
   struct connection *pconn;
   int bx, by;
-  GdkRectangle rect = { .x = x, .y = y, .width = 1, .height = 1};
+  GdkRectangle rect = { .x = (int) x, .y = (int) y, .width = 1, .height = 1};
 
-  gtk_tree_view_convert_widget_to_bin_window_coords(GTK_TREE_VIEW(tree), x, y, &bx, &by);
+  gtk_tree_view_convert_widget_to_bin_window_coords(GTK_TREE_VIEW(tree),
+                                                    (int) x, (int) y,
+                                                    &bx, &by);
 
   if (!gtk_tree_view_get_path_at_pos(GTK_TREE_VIEW(tree), bx, by,
                                      &path, NULL, NULL, NULL)) {

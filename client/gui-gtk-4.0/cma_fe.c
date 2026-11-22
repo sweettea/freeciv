@@ -153,7 +153,7 @@ static gboolean button_press_callback(GtkGestureClick *gesture, int n_press,
   GtkTreeViewColumn *column;
 
   if (gtk_tree_view_get_path_at_pos(GTK_TREE_VIEW(pdialog->preset_list),
-                                    x, y, &path, &column, NULL, NULL)) {
+                                    (int) x, (int) y, &path, &column, NULL, NULL)) {
     if (n_press == 1) {
       cma_activate_preset_callback(GTK_TREE_VIEW(pdialog->preset_list),
                                    path, column, pdialog);

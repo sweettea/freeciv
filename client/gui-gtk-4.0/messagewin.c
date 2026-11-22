@@ -256,7 +256,7 @@ static gboolean meswin_dialog_button_press_callback(GtkGestureClick *gesture,
 
   fc_assert_ret_val(GTK_IS_TREE_VIEW(widget), FALSE);
 
-  if (!gtk_tree_view_get_path_at_pos(GTK_TREE_VIEW(widget), x, y,
+  if (!gtk_tree_view_get_path_at_pos(GTK_TREE_VIEW(widget), (int) x, (int) y,
                                      &path, NULL, NULL, NULL)) {
     return TRUE;
   }

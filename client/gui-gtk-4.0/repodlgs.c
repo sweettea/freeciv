@@ -208,7 +208,7 @@ static gboolean science_diagram_left_button_up(GtkGestureClick *gesture,
   struct reqtree *reqtree = g_object_get_data(G_OBJECT(w), "reqtree");
   Tech_type_id tech;
 
-  tech = get_tech_on_reqtree(reqtree, x, y);
+  tech = get_tech_on_reqtree(reqtree, (int) x, (int) y);
 
   if (tech == A_NONE) {
     return TRUE;
@@ -245,7 +245,7 @@ static gboolean science_diagram_right_button_up(GtkGestureClick *gesture,
   struct reqtree *reqtree = g_object_get_data(G_OBJECT(w), "reqtree");
   Tech_type_id tech;
 
-  tech = get_tech_on_reqtree(reqtree, x, y);
+  tech = get_tech_on_reqtree(reqtree, (int) x, (int) y);
 
   if (tech == A_NONE) {
     return TRUE;

@@ -76,8 +76,8 @@ static void popit(struct tile *ptile)
 
     tile_to_canvas_pos(&canvas_x, &canvas_y, map_zoom, ptile);
     gtk_widget_get_allocation(map_canvas, &alloc);
-    rect.x = (canvas_x * mouse_zoom / map_zoom) - alloc.x;
-    rect.y = (canvas_y * mouse_zoom / map_zoom) - alloc.y;
+    rect.x = (int) ((canvas_x * mouse_zoom / map_zoom) - alloc.x);
+    rect.y = (int) ((canvas_y * mouse_zoom / map_zoom) - alloc.y);
     rect.width = tileset_full_tile_width(tileset);
     rect.height = tileset_tile_height(tileset);
 
@@ -171,7 +171,7 @@ gboolean left_butt_up_mapcanvas(GtkGestureClick *gesture, int n_press,
                                             x, y);
   }
 
-  release_goto_button(x, y);
+  release_goto_button((int) x, (int) y);
 
   return TRUE;
 }
@@ -188,13 +188,13 @@ gboolean right_butt_up_mapcanvas(GtkGestureClick *gesture, int n_press,
                                             x, y);
   }
 
-  release_goto_button(x, y);
+  release_goto_button((int) x, (int) y);
 
   if (rbutton_down || hover_state != HOVER_NONE)  {
     GdkModifierType state;
 
     state = gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(gesture));
-    release_right_button(x, y,
+    release_right_button((int) x, (int) y,
                          (state & GDK_SHIFT_MASK) != 0);
   }
 
@@ -221,19 +221,19 @@ gboolean left_butt_down_mapcanvas(GtkGestureClick *gesture, int n_press,
   }
 
   gtk_widget_grab_focus(map_canvas);
-  ptile = canvas_pos_to_tile(x, y, mouse_zoom);
+  ptile = canvas_pos_to_tile((float) x, (float) y, mouse_zoom);
 
   state = gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(gesture));
 
   /* <SHIFT> + <CONTROL> + LMB : Adjust workers. */
   if ((state & GDK_SHIFT_MASK) && (state & GDK_CONTROL_MASK)) {
-    adjust_workers_button_pressed(x, y);
+    adjust_workers_button_pressed((int) x, (int) y);
   } else if (state & GDK_CONTROL_MASK) {
     /* <CONTROL> + LMB : Quickselect a sea unit. */
-    action_button_pressed(x, y, SELECT_SEA);
+    action_button_pressed((int) x, (int) y, SELECT_SEA);
   } else if (ptile && (state & GDK_SHIFT_MASK)) {
     /* <SHIFT> + LMB: Append focus unit. */
-    action_button_pressed(x, y, SELECT_APPEND);
+    action_button_pressed((int) x, (int) y, SELECT_APPEND);
   } else if (ptile && (state & GDK_ALT_MASK)) {
     /* <ALT> + LMB: popit (same as middle-click) */
     /* FIXME: we need a general mechanism for letting freeciv work with
@@ -250,7 +250,7 @@ gboolean left_butt_down_mapcanvas(GtkGestureClick *gesture, int n_press,
     infra_placement_set_tile(ptile);
   } else {
     /* Plain LMB click. */
-    action_button_pressed(x, y, SELECT_POPUP);
+    action_button_pressed((int) x, (int) y, SELECT_POPUP);
   }
 
   return TRUE;
@@ -277,7 +277,7 @@ gboolean right_butt_down_mapcanvas(GtkGestureClick *gesture, int n_press,
   }
 
   gtk_widget_grab_focus(map_canvas);
-  ptile = canvas_pos_to_tile(x, y, mouse_zoom);
+  ptile = canvas_pos_to_tile((float) x, (float) y, mouse_zoom);
   pcity = ptile ? tile_city(ptile) : NULL;
 
   state = gtk_event_controller_get_current_event_state(
@@ -290,7 +290,7 @@ gboolean right_butt_down_mapcanvas(GtkGestureClick *gesture, int n_press,
     inputline_make_chat_link(ptile, (state & GDK_SHIFT_MASK) != 0);
   } else if ((state & GDK_SHIFT_MASK) && (state & GDK_ALT_MASK)) {
     /* <SHIFT> + <ALT> + RMB : Show/hide workers. */
-    key_city_overlay(x, y);
+    key_city_overlay((int) x, (int) y);
   } else if ((state & GDK_SHIFT_MASK) && (state & GDK_CONTROL_MASK)
              && pcity != NULL) {
     /* <SHIFT + CONTROL> + RMB: Paste Production. */
@@ -304,7 +304,7 @@ gboolean right_butt_down_mapcanvas(GtkGestureClick *gesture, int n_press,
     /* Already done the copy */
   } else if (state & GDK_CONTROL_MASK) {
     /* <CONTROL> + RMB : Quickselect a land unit. */
-    action_button_pressed(x, y, SELECT_LAND);
+    action_button_pressed((int) x, (int) y, SELECT_LAND);
   } else {
     /* Plain RMB click. Area selection. */
     /*  A foolproof user will depress button on canvas,
@@ -312,12 +312,12 @@ gboolean right_butt_down_mapcanvas(GtkGestureClick *gesture, int n_press,
      *  to find rectangle still active.
      */
     if (rectangle_active) {
-      release_right_button(x, y,
+      release_right_button((int) x, (int) y,
                            (state & GDK_SHIFT_MASK) != 0);
       return TRUE;
     }
     if (hover_state == HOVER_NONE) {
-      anchor_selection_rectangle(x, y);
+      anchor_selection_rectangle((int) x, (int) y);
       rbutton_down = TRUE; /* Causes rectangle updates */
     }
   }
@@ -345,13 +345,13 @@ gboolean middle_butt_down_mapcanvas(GtkGestureClick *gesture, int n_press,
   }
 
   gtk_widget_grab_focus(map_canvas);
-  ptile = canvas_pos_to_tile(x, y, mouse_zoom);
+  ptile = canvas_pos_to_tile((float) x, (float) y, mouse_zoom);
 
   state = gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(gesture));
 
   /* <CONTROL> + MMB: Wake up sentries. */
   if (state & GDK_CONTROL_MASK) {
-    wakeup_button_pressed(x, y);
+    wakeup_button_pressed((int) x, (int) y);
   } else if (ptile) {
     /* Plain Middle click. */
     popit(ptile);
@@ -377,9 +377,9 @@ void create_line_at_mouse_pos(void)
   window = gdk_device_get_surface_at_position(pointer, &x, &y);
   if (window) {
     if (window == gtk_native_get_surface(gtk_widget_get_native(map_canvas))) {
-      update_line(x, y);
+      update_line((int) x, (int) y);
     } else if (window == gtk_native_get_surface(gtk_widget_get_native(overview_canvas))) {
-      overview_update_line(x, y);
+      overview_update_line((int) x, (int) y);
     }
   }
 }
@@ -408,7 +408,7 @@ void update_rect_at_mouse_pos(void)
     keyboard = gdk_seat_get_keyboard(seat);
     mask = gdk_device_get_modifier_state(keyboard);
     if (mask & GDK_BUTTON3_MASK) {
-      update_selection_rectangle(x, y);
+      update_selection_rectangle((float) x, (float) y);
     }
   }
 }
@@ -431,18 +431,18 @@ gboolean move_mapcanvas(GtkEventControllerMotion *controller,
     return handle_edit_mouse_move(controller, x, y);
   }
 
-  cur_x = x;
-  cur_y = y;
-  update_line(x, y);
+  cur_x = (int) x;
+  cur_y = (int) y;
+  update_line((int) x, (int) y);
   state = gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(controller));
   if (rbutton_down && (state & GDK_BUTTON3_MASK)) {
-    update_selection_rectangle(x, y);
+    update_selection_rectangle((float) x, (float) y);
   }
 
   if (keyboardless_goto_button_down && hover_state == HOVER_NONE) {
-    maybe_activate_keyboardless_goto(x, y);
+    maybe_activate_keyboardless_goto((int) x, (int) y);
   }
-  control_mouse_cursor(canvas_pos_to_tile(x, y, mouse_zoom));
+  control_mouse_cursor(canvas_pos_to_tile((float) x, (float) y, mouse_zoom));
 
   return TRUE;
 }
@@ -469,7 +469,7 @@ gboolean leave_mapcanvas(GtkEventControllerMotion *controller,
 gboolean move_overviewcanvas(GtkEventControllerMotion *controller,
                              gdouble x, gdouble y, gpointer data)
 {
-  overview_update_line(x, y);
+  overview_update_line((int) x, (int) y);
 
   return TRUE;
 }
@@ -486,7 +486,7 @@ gboolean left_butt_down_overviewcanvas(GtkGestureClick *gesture, int n_press,
     return TRUE; /* Double-clicks? Triple-clicks? No thanks! */
   }
 
-  overview_to_map_pos(&xtile, &ytile, x, y);
+  overview_to_map_pos(&xtile, &ytile, (int) x, (int) y);
 
   if (can_client_issue_orders()) {
     GdkModifierType state;
@@ -511,7 +511,7 @@ gboolean right_butt_down_overviewcanvas(GtkGestureClick *gesture, int n_press,
     return TRUE; /* Double-clicks? Triple-clicks? No thanks! */
   }
 
-  overview_to_map_pos(&xtile, &ytile, x, y);
+  overview_to_map_pos(&xtile, &ytile, (int) x, (int) y);
 
   if (can_client_change_view()) {
     center_tile_mapcanvas(map_pos_to_tile(&(wld.map), xtile, ytile));
