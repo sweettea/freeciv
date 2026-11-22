@@ -1783,7 +1783,7 @@ static double estimate_fitness(const struct cm_state *state,
   } output_type_iterate_end;
 
   /* bonus to trade is applied before calculating taxes, see city.c */
-  trade = estimates[O_TRADE] * pcity->bonus[O_TRADE] / 100.0;
+  trade = (int) (estimates[O_TRADE] * pcity->bonus[O_TRADE] / 100.0);
 
   get_tax_rates(pplayer, rates);
 

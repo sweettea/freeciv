@@ -45,7 +45,7 @@ int api_utilities_random(lua_State *L, int min, int max)
 
   roll = ((double) (fc_rand(MAX_UINT32) % MAX_UINT32) / MAX_UINT32);
 
-  return (min + floor(roll * (max - min + 1)));
+  return (int) (min + floor(roll * (max - min + 1)));
 }
 
 /********************************************************************//**

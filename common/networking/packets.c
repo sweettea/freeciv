@@ -115,7 +115,8 @@ static inline int get_compression_level(void)
 static bool conn_compression_flush(struct connection *pconn)
 {
   int compression_level = get_compression_level();
-  uLongf compressed_size = 12 + 1.001 * pconn->compression.queue.size;
+  uLongf compressed_size
+    = (uLongf) (12 + 1.001 * pconn->compression.queue.size);
   Bytef compressed[compressed_size];
   bool jumbo;
   unsigned long compressed_packet_len;

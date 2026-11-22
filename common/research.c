@@ -794,7 +794,7 @@ int research_goal_bulbs_required(const struct research *presearch,
     int bulbs_required = 0;
 
     advance_req_iterate(pgoal, preq) {
-      bulbs_required += preq->cost;
+      bulbs_required = (int) (bulbs_required + preq->cost);
     } advance_req_iterate_end;
 
     return bulbs_required;
@@ -936,7 +936,7 @@ int research_total_bulbs_required(const struct research *presearch,
   if (0 == members) {
     /* There is no more alive players for this research, no need to apply
      * complicated modifiers. */
-    return base_cost * (double) game.info.sciencebox / 100.0;
+    return (int) (base_cost * (double) game.info.sciencebox / 100.0);
   }
   base_cost = total_cost / members;
 
@@ -974,7 +974,7 @@ int research_total_bulbs_required(const struct research *presearch,
           } research_players_iterate_end;
         } players_iterate_alive_end;
 
-        fc_assert_ret_val(0 < players, base_cost);
+        fc_assert_ret_val(0 < players, (int) base_cost);
         fc_assert(players >= players_with_tech_and_embassy);
         leak = base_cost * players_with_tech_and_embassy
           * game.info.tech_leak_pct / players / 100;
@@ -995,7 +995,7 @@ int research_total_bulbs_required(const struct research *presearch,
           }
         } players_iterate_alive_end;
 
-        fc_assert_ret_val(0 < players, base_cost);
+        fc_assert_ret_val(0 < players, (int) base_cost);
         fc_assert(players >= players_with_tech);
         leak = base_cost * players_with_tech * game.info.tech_leak_pct
           / players / 100;
@@ -1019,7 +1019,7 @@ int research_total_bulbs_required(const struct research *presearch,
           }
         } players_iterate_alive_end;
 
-        fc_assert_ret_val(0 < players, base_cost);
+        fc_assert_ret_val(0 < players, (int) base_cost);
         fc_assert(players >= players_with_tech);
         leak = base_cost * players_with_tech * game.info.tech_leak_pct
           / players / 100;
@@ -1051,7 +1051,7 @@ int research_total_bulbs_required(const struct research *presearch,
 
   base_cost *= (double) game.info.sciencebox / 100.0;
 
-  return MAX(base_cost, 1);
+  return (int) MAX(base_cost, 1);
 }
 
 

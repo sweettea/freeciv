@@ -506,8 +506,8 @@ int get_caravan_enter_city_trade_bonus(const struct city *pc1,
          + game.info.trade_world_rel_pct
          * (distance * 40 / MAX(MAP_NATIVE_WIDTH, MAP_NATIVE_HEIGHT))) / 100;
 
-    tb = pow(log(weighted_distance + 20
-                 + max_trade_prod(pc1) + max_trade_prod(pc2)) * 2, 2);
+    tb = (int) pow(log(weighted_distance + 20
+                       + max_trade_prod(pc1) + max_trade_prod(pc2)) * 2, 2);
   }
 
   if (pgood != nullptr) {
@@ -541,7 +541,7 @@ int get_caravan_enter_city_trade_bonus(const struct city *pc1,
                                    EFT_TRADE_REVENUE_BONUS);
 
   /* Be mercy full to players with small amounts. Round up. */
-  tb = ceil((float)tb * pow(2.0, (double)bonus / 1000.0));
+  tb = (int) ceil((float)tb * pow(2.0, (double)bonus / 1000.0));
 
   return tb;
 }

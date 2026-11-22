@@ -323,9 +323,10 @@ void combat_odds_to_astr(struct astring *str, struct unit_list *punits,
 
     unit_list_iterate(ptile->units, tile_unit) {
       if (unit_owner(tile_unit) != unit_owner(pfocus)) {
-        int att = unit_win_chance(nmap, pfocus, tile_unit, nullptr) * 100;
-        int def = (1.0 - unit_win_chance(nmap, tile_unit, pfocus,
-                                         nullptr)) * 100;
+        int att = (int) (unit_win_chance(nmap, pfocus, tile_unit, nullptr)
+                         * 100);
+        int def = (int) ((1.0 - unit_win_chance(nmap, tile_unit, pfocus,
+                                                nullptr)) * 100);
 
         found = TRUE;
 

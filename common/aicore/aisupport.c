@@ -150,7 +150,7 @@ int city_gold_worth(const struct civ_map *nmap, struct city *pcity)
     }
   } city_built_iterate_end;
   if (city_unhappy(pcity)) {
-    worth *= 0.75;
+    worth = (int) (worth * 0.75);
   }
 
   return worth;

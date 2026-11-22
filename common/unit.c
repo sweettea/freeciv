@@ -553,9 +553,9 @@ int get_activity_rate(const struct unit *punit)
   move_rate = ptype->move_rate;
 
   /* All settler actions are multiplied by ACTIVITY_FACTOR. */
-  return ACTIVITY_FACTOR
-         * (float)vlevel->power_fact / 100
-         * move_rate / SINGLE_MOVE;
+  return (int) (ACTIVITY_FACTOR
+                * (float)vlevel->power_fact / 100
+                * move_rate / SINGLE_MOVE);
 }
 
 /**********************************************************************//**
@@ -2391,7 +2391,7 @@ int unit_bribe_cost(const struct unit *punit, const struct player *briber,
   }
 
   /* Consider the build cost. */
-  cost *= unit_build_shield_cost_base(punit) / 10.0;
+  cost = (int) (cost * (unit_build_shield_cost_base(punit) / 10.0));
 
   /* Rule set specific cost modification */
   cost += (cost * get_target_bonus_effects(nullptr,
@@ -2433,7 +2433,7 @@ int unit_bribe_cost(const struct unit *punit, const struct player *briber,
   /* Cost now contains the basic bribe cost. We now reduce it by:
    *    bribecost = cost / 2 + cost / 2 * damage / hp
    *              = cost / 2 * (1 + damage / hp) */
-  return ((float)cost / 2 * (1.0 + (float)punit->hp / default_hp));
+  return (int) ((float)cost / 2 * (1.0 + (float)punit->hp / default_hp));
 }
 
 /**********************************************************************//**

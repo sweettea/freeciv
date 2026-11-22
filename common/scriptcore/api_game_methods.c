@@ -648,7 +648,7 @@ int api_methods_player_tech_cost(lua_State *L, Player *pplayer,
 
   if (!pplayer && TECH_COST_CIV1CIV2 == game.info.tech_cost_style) {
     /* Avoid getting error messages and return at least something */
-    return ptech->cost * (double) game.info.sciencebox / 100.0;
+    return (int) (ptech->cost * (double) game.info.sciencebox / 100.0);
   }
   return
     research_total_bulbs_required(pplayer

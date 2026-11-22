@@ -173,7 +173,7 @@ int utype_upkeep_cost(const struct unit_type *ut, const struct unit *punit,
     if (gold_upkeep_factor > 0) {
       switch (otype) {
       case O_GOLD:
-        val = ceil((0.01 * gold_upkeep_factor) * ut->upkeep[O_SHIELD]);
+        val = (int) ceil((0.01 * gold_upkeep_factor) * ut->upkeep[O_SHIELD]);
         break;
       case O_SHIELD:
         val = 0;

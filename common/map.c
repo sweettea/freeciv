@@ -737,7 +737,7 @@ bool can_reclaim_ocean(const struct civ_map *nmap,
                        const struct tile *ptile)
 {
   int num_surrounding_tiles = MAP_NUM_VALID_DIRS;
-  float pct = terrain_control.ocean_reclaim_requirement_pct/100.0;
+  float pct = (float) (terrain_control.ocean_reclaim_requirement_pct/100.0);
   int land_tiles = num_surrounding_tiles -
                    count_terrain_class_near_tile(nmap, ptile,
                                                  FALSE, FALSE, TC_OCEAN);
@@ -1718,7 +1718,8 @@ int map_signed_latitude(const struct tile *ptile)
   /* Linear interpolation between northernmost and southernmost latitude.
    * Truncate / round towards zero so northern and southern hemisphere
    * are symmetrical when south_latitude = -north_latitude. */
-  return north_latitude * (1.0 - southness) + south_latitude * southness;
+  return (int) (north_latitude * (1.0 - southness)
+                + south_latitude * southness);
 }
 
 /*******************************************************************//**

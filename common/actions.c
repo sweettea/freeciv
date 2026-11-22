@@ -4273,10 +4273,10 @@ action_prob(const struct civ_map *nmap,
         double unconverted = unit_win_chance(nmap, actor->unit,
                                              defender_unit, paction);
 
-        chance.min = MAX(ACTPROB_VAL_MIN,
-                         floor((double)ACTPROB_VAL_MAX * unconverted));
-        chance.max = MIN(ACTPROB_VAL_MAX,
-                         ceil((double)ACTPROB_VAL_MAX * unconverted));
+        chance.min = (int) MAX(ACTPROB_VAL_MIN,
+                               floor((double)ACTPROB_VAL_MAX * unconverted));
+        chance.max = (int) MIN(ACTPROB_VAL_MAX,
+                               ceil((double)ACTPROB_VAL_MAX * unconverted));
       } else if (known == TRI_YES) {
         known = TRI_MAYBE;
       }

@@ -2905,9 +2905,10 @@ static int get_trade_illness(const struct city *pcity)
   trade_partners_iterate(pcity, trade_city) {
     if (trade_city->turn_plague != -1
         && game.info.turn - trade_city->turn_plague < 5) {
-      illness_trade += (float)game.info.illness_trade_infection
-                       * sqrt(1.0 * city_size_get(pcity)
-                              * city_size_get(trade_city)) / 100.0;
+      illness_trade = (float) (illness_trade
+                               + (float)game.info.illness_trade_infection
+                                 * sqrt(1.0 * city_size_get(pcity)
+                                        * city_size_get(trade_city)) / 100.0);
     }
   } trade_partners_iterate_end;
 
