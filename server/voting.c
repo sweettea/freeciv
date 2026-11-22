@@ -81,7 +81,7 @@ static void lsend_vote_new(struct conn_list *dest, struct vote *pvote)
   sz_strlcpy(packet.user, pconn->username);
   describe_vote(pvote, packet.desc, sizeof(packet.desc));
 
-  packet.percent_required = 100 * pvote->need_pc;
+  packet.percent_required = (int) (100 * pvote->need_pc);
   packet.flags = pvote->flags;
 
   if (dest == nullptr) {
