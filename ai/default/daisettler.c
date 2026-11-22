@@ -1400,8 +1400,8 @@ void contemplate_new_city(struct ai_type *ait, struct city *pcity)
                (result->virt_boat ? "build a boat" :
                 (result->overseas ? "use a boat" : "walk")));
 
-      city_data->founder_want = (result->virt_boat ?
-                                 -result->result : result->result);
+      city_data->founder_want = (int) (result->virt_boat ?
+                                       -result->result : result->result);
       city_data->founder_boat = result->overseas;
 
       cityresult_destroy(result);
