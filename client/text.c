@@ -762,7 +762,8 @@ static int turns_to_research_done(const struct research *presearch,
 static int turns_per_advance(const struct research *presearch, int per_turn)
 {
   if (per_turn > 0) {
-    return MAX(1, ceil((double)presearch->client.researching_cost) / per_turn);
+    return MAX(1, (int) ceil((double)presearch->client.researching_cost
+                             / per_turn));
   } else {
     return -1;
   }
