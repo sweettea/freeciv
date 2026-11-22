@@ -2511,7 +2511,7 @@ static bool save_techs_ruleset(const char *filename, const char *name)
                                "%s.flags", path);
       }
       if (pa->cost >= 0) {
-        secfile_insert_int(sfile, pa->cost, "%s.cost", path);
+        secfile_insert_int(sfile, (int) pa->cost, "%s.cost", path);
       }
 
       save_helptext(sfile, pa->helptext, path, "helptext");
