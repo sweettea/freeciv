@@ -639,7 +639,7 @@ static gboolean event_after(GtkGestureClick *gesture, int n_press,
 
   gtk_text_view_window_to_buffer_coords(GTK_TEXT_VIEW (text_view),
                                         GTK_TEXT_WINDOW_WIDGET,
-                                        x, y, &bx, &by);
+                                        (int) x, (int) y, &bx, &by);
 
   gtk_text_view_get_iter_at_location(GTK_TEXT_VIEW(text_view), &iter, bx, by);
 
@@ -764,7 +764,7 @@ static gboolean chat_pointer_motion(GtkEventControllerMotion *controller,
 
   gtk_text_view_window_to_buffer_coords(GTK_TEXT_VIEW(text_view),
                                         GTK_TEXT_WINDOW_WIDGET,
-                                        e_x, e_y, &x, &y);
+                                        (int) e_x, (int) e_y, &x, &y);
   set_cursor_if_appropriate(GTK_TEXT_VIEW(text_view), x, y);
 
   return FALSE;

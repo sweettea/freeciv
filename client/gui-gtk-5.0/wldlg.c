@@ -1181,7 +1181,9 @@ static gboolean wl_right_button_up(GtkGestureClick *gesture,
   GtkTreePath *path;
   int bx, by;
 
-  gtk_tree_view_convert_widget_to_bin_window_coords(GTK_TREE_VIEW(w), x, y, &bx, &by);
+  gtk_tree_view_convert_widget_to_bin_window_coords(GTK_TREE_VIEW(w),
+                                                    (int) x, (int) y,
+                                                    &bx, &by);
 
   if (gtk_tree_view_get_path_at_pos(GTK_TREE_VIEW(w), bx, by, &path, NULL, NULL, NULL)) {
     GtkTreeIter iter;

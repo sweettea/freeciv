@@ -229,7 +229,7 @@ static gboolean animation_tick_cb(GtkWidget *widget,
                                   gpointer user_data);
 
 static float zoom_steps_custom[] = {
-  -1.0, 0.13, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, -1.0
+  -1.0, 0.13f, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, -1.0
 };
 
 /**********************************************************************//**
@@ -261,7 +261,7 @@ static gboolean timer_callback(gpointer data)
     }
   }
 
-  g_timeout_add(seconds * 1000, timer_callback, NULL);
+  g_timeout_add((guint) (seconds * 1000), timer_callback, NULL);
 
   return FALSE;
 }
@@ -648,8 +648,8 @@ static gboolean mouse_scroll_mapcanvas(GtkEventControllerScroll *controller,
   get_mapview_scroll_pos(&scroll_x, &scroll_y);
   get_mapview_scroll_step(&xstep, &ystep);
 
-  scroll_y += ystep * dy;
-  scroll_x += xstep * dx;
+  scroll_y = (int) (scroll_y + ystep * dy);
+  scroll_x = (int) (scroll_x + xstep * dx);
 
   set_mapview_scroll_pos(scroll_x, scroll_y, mouse_zoom);
 
@@ -661,11 +661,11 @@ static gboolean mouse_scroll_mapcanvas(GtkEventControllerScroll *controller,
   gdk_event_get_position(gtk_event_controller_get_current_event(
                                       GTK_EVENT_CONTROLLER(controller)),
                          &e_x, &e_y);
-  update_line(e_x, e_y);
+  update_line((int) e_x, (int) e_y);
   state = gtk_event_controller_get_current_event_state(
                                       GTK_EVENT_CONTROLLER(controller));
   if (rbutton_down && (state & GDK_BUTTON3_MASK)) {
-    update_selection_rectangle(e_x, e_y);
+    update_selection_rectangle((float) e_x, (float) e_y);
   }
 
   if (keyboardless_goto_button_down && hover_state == HOVER_NONE) {

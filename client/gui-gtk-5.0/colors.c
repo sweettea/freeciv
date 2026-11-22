@@ -39,9 +39,9 @@ struct color *color_alloc(int r, int g, int b)
 {
   struct color *color = fc_malloc(sizeof(*color));
 
-  color->color.red = (double)r/255;
-  color->color.green = (double)g/255;
-  color->color.blue = (double)b/255;
+  color->color.red = (float) ((double)r/255);
+  color->color.green = (float) ((double)g/255);
+  color->color.blue = (float) ((double)b/255);
   color->color.alpha = 1.0;
 
   return color;
@@ -61,9 +61,9 @@ void color_free(struct color *color)
 ****************************************************************************/
 int color_brightness_score(struct color *pcolor)
 {
-  struct rgbcolor *prgb = rgbcolor_new(pcolor->color.red * 255,
-                                       pcolor->color.green * 255,
-                                       pcolor->color.blue * 255);
+  struct rgbcolor *prgb = rgbcolor_new((int) (pcolor->color.red * 255),
+                                       (int) (pcolor->color.green * 255),
+                                       (int) (pcolor->color.blue * 255));
   int score = rgbcolor_brightness_score(prgb);
 
   rgbcolor_destroy(prgb);

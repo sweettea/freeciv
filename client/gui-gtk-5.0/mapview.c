@@ -419,8 +419,8 @@ void map_canvas_resize(GtkWidget *w, int width, int height,
 **************************************************************************/
 void map_canvas_size_refresh(void)
 {
-  map_canvas_resized(mc_actual_width / mouse_zoom,
-                     mc_actual_height / mouse_zoom);
+  map_canvas_resized((int) (mc_actual_width / mouse_zoom),
+                     (int) (mc_actual_height / mouse_zoom));
 }
 
 /**********************************************************************//**
@@ -603,10 +603,10 @@ void pixmap_put_overlay_tile_draw(struct canvas *pcanvas,
          * (1-bright) transparency. */
         if (!is_bigendian()) {
           mask_out[(j * sswidth + i) * 4 + 3]
-            = (1-bright) * mask_in[(j * sswidth + i) * 4 + 3];
+            = (unsigned char) ((1-bright) * mask_in[(j * sswidth + i) * 4 + 3]);
         } else {
           mask_out[(j * sswidth + i) * 4 + 0]
-            = (1-bright) * mask_in[(j * sswidth + i) * 4 + 0];
+            = (unsigned char) ((1-bright) * mask_in[(j * sswidth + i) * 4 + 0]);
         }
       }
     }
@@ -648,7 +648,8 @@ void put_cross_overlay_tile(struct tile *ptile)
     GtkNative *nat = gtk_widget_get_native(map_canvas);
 
     pixmap_put_overlay_tile(gtk_native_get_surface(nat), map_zoom,
-                            canvas_x / map_zoom, canvas_y / map_zoom,
+                            (int) (canvas_x / map_zoom),
+                            (int) (canvas_y / map_zoom),
                             get_attention_crosshair_sprite(tileset));
   }
 }
@@ -733,9 +734,9 @@ void scrollbar_jump_callback(GtkAdjustment *adj, gpointer hscrollbar)
   get_mapview_scroll_pos(&scroll_x, &scroll_y);
 
   if (hscrollbar) {
-    scroll_x = gtk_adjustment_get_value(adj);
+    scroll_x = (int) gtk_adjustment_get_value(adj);
   } else {
-    scroll_y = gtk_adjustment_get_value(adj);
+    scroll_y = (int) gtk_adjustment_get_value(adj);
   }
 
   set_mapview_scroll_pos(scroll_x, scroll_y, mouse_zoom);

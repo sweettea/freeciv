@@ -216,7 +216,7 @@ static gboolean button_press_callback(GtkGestureClick *gesture, int n_press,
   GtkWidget *widget = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(gesture));
   struct cma_dialog *pdialog
     = (struct cma_dialog *) g_object_get_data(G_OBJECT(widget), "dialog");
-  int rnbr = get_column_view_row(pdialog->preset_list, y);
+  int rnbr = get_column_view_row(pdialog->preset_list, (int) y);
 
   if (rnbr >= 0) {
     if (n_press == 1) {

@@ -930,7 +930,7 @@ gboolean handle_edit_mouse_button_press(GtkGestureClick *gesture,
 
   state = gtk_event_controller_get_current_event_state(
                             GTK_EVENT_CONTROLLER(gesture));
-  editor_mouse_button_press(x, y, editor_mouse_button,
+  editor_mouse_button_press((int) x, (int) y, editor_mouse_button,
                             convert_modifiers(state));
 
   return TRUE;
@@ -946,7 +946,7 @@ gboolean handle_edit_mouse_button_release(GtkGestureClick *gesture,
   GdkModifierType state;
 
   state = gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(gesture));
-  editor_mouse_button_release(x, y,
+  editor_mouse_button_release((int) x, (int) y,
                               editor_mouse_button,
                               convert_modifiers(state));
   return TRUE;
@@ -961,7 +961,7 @@ gboolean handle_edit_mouse_move(GtkEventControllerMotion *controller,
   GdkModifierType state;
 
   state = gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(controller));
-  editor_mouse_move(x, y, convert_modifiers(state));
+  editor_mouse_move((int) x, (int) y, convert_modifiers(state));
 
   return TRUE;
 }
