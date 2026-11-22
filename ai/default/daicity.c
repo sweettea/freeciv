@@ -766,7 +766,7 @@ static void contemplate_terrain_improvements(struct ai_type *ait,
                                              struct city *pcity)
 {
   struct unit *virtualunit;
-  int want;
+  adv_want want;
   enum unit_activity best_act;
   struct extra_type *best_target;
   struct tile *best_tile = nullptr; /* May be accessed by log_*() calls. */
@@ -834,7 +834,8 @@ static void contemplate_terrain_improvements(struct ai_type *ait,
   want = MAX(want, 0);
 
   if (place >= 0) {
-    CITY_LOG(LOG_DEBUG, pcity, "wants %s with want %d to do %s at (%d,%d), "
+    CITY_LOG(LOG_DEBUG, pcity, "wants %s with want " ADV_WANT_PRINTF
+             " to do %s at (%d,%d), "
              "we have %d workers and %d cities on the continent",
              utype_rule_name(utype),
              want,
@@ -843,7 +844,8 @@ static void contemplate_terrain_improvements(struct ai_type *ait,
              ai->stats.workers[place],
              adv->stats.cities[place]);
   } else {
-    CITY_LOG(LOG_DEBUG, pcity, "wants %s with want %d to do %s at (%d,%d), "
+    CITY_LOG(LOG_DEBUG, pcity, "wants %s with want " ADV_WANT_PRINTF
+             " to do %s at (%d,%d), "
              "we have %d workers and %d cities on the ocean",
              utype_rule_name(utype),
              want,

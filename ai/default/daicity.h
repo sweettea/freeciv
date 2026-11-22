@@ -64,7 +64,7 @@ struct ai_city {
   bool founder_boat;            /* City founder will need a boat */
   int founder_turn;             /* Only recalculate every Nth turn */
   int founder_want;
-  int worker_want;
+  adv_want worker_want;
   struct unit_type *worker_type;
 };
 
