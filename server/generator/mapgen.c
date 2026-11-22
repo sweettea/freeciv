@@ -2261,7 +2261,7 @@ static void mapgenerator2(void)
   /* Put 70% of land in big continents,
    *     20% in medium, and
    *     10% in small. */
-  int bigfrac = 70, midfrac = 20, smallfrac = 10;
+  double bigfrac = 70, midfrac = 20, smallfrac = 10;
 
   if (wld.map.server.landpercent > 85) {
     log_verbose("ISLAND generator: falling back to RANDOM generator");
@@ -2288,7 +2288,7 @@ static void mapgenerator2(void)
 
     /* Create one big island for each player. */
     for (i = player_count(); i > 0; i--) {
-      if (!make_island(bigfrac * pstate->totalmass / totalweight,
+      if (!make_island((int) (bigfrac * pstate->totalmass / totalweight),
                        1, pstate, 95)) {
         /* We couldn't make an island at least 95% as big as we wanted,
          * and since we're trying hard to be fair, we need to start again,
@@ -2325,10 +2325,12 @@ static void mapgenerator2(void)
   /* Now place smaller islands, but don't worry if they're small,
    * or even non-existent. One medium and one small per player. */
   for (i = player_count(); i > 0; i--) {
-    make_island(midfrac * pstate->totalmass / totalweight, 0, pstate, DMSIS);
+    make_island((int) (midfrac * pstate->totalmass / totalweight), 0,
+                pstate, DMSIS);
   }
   for (i = player_count(); i > 0; i--) {
-    make_island(smallfrac * pstate->totalmass / totalweight, 0, pstate, DMSIS);
+    make_island((int) (smallfrac * pstate->totalmass / totalweight), 0,
+                pstate, DMSIS);
   }
 
   height_map_to_map();
