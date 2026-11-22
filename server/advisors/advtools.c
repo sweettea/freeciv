@@ -32,5 +32,5 @@ adv_want amortize(adv_want benefit, int delay)
 
   /* Note there's no rounding here.  We could round but it would probably
    * be better just to return (and take) a double for the benefit. */
-  return benefit * pow(discount, delay);
+  return (adv_want) (benefit * pow(discount, delay));
 }

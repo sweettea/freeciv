@@ -856,24 +856,24 @@ adv_want adv_gov_action_immunity_want(struct government *gov)
       bonus += 2;
       break;
     case ACTRES_TRANSFORM_TERRAIN:
-      bonus += 1.5;
+      bonus = (adv_want) (bonus + 1.5);
       break;
     case ACTRES_CULTIVATE:
     case ACTRES_PLANT:
-      bonus += 0.3;
+      bonus = (adv_want) (bonus + 0.3);
       break;
     case ACTRES_CONQUER_EXTRAS:
     case ACTRES_PILLAGE:
-      bonus += 0.2;
+      bonus = (adv_want) (bonus + 0.2);
       break;
     case ACTRES_WIPE_UNITS:
     case ACTRES_SPY_BRIBE_STACK:
-      bonus += 0.3;
+      bonus = (adv_want) (bonus + 0.3);
       break;
     case ACTRES_HUT_ENTER:
     case ACTRES_HUT_FRIGHTEN:
       /* It is mine. My own. My precious. */
-      bonus += 0.1;
+      bonus = (adv_want) (bonus + 0.1);
       break;
     case ACTRES_SPY_INVESTIGATE_CITY:
     case ACTRES_SPY_POISON:
@@ -898,7 +898,7 @@ adv_want adv_gov_action_immunity_want(struct government *gov)
     case ACTRES_SPY_ATTACK:
       /* Being a target of this is usually undesirable */
       /* TODO: Individual and well balanced values. */
-      bonus += 0.1;
+      bonus = (adv_want) (bonus + 0.1);
       break;
 
     case ACTRES_UNIT_MOVE:

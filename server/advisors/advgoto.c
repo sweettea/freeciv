@@ -573,7 +573,7 @@ static unsigned stack_risk(const struct tile *ptile,
     risk += risk_cost->enemy_zoc_cost;
   }
 
-  return risk;
+  return (unsigned) risk;
 }
 
 /**********************************************************************//**

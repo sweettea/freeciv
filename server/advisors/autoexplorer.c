@@ -369,7 +369,7 @@ enum unit_move_result manage_auto_explorer(struct unit *punit)
 
       /* Take the natural log and solve equation (1) above. We round
        * max_dist down (is this correct?). */
-      max_dist = best_MC + (log_most_desirable - logBPS)/logDF;
+      max_dist = (int) (best_MC + (log_most_desirable - logBPS)/logDF);
     }
 
     /* Let's not go further than this */
