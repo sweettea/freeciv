@@ -121,10 +121,10 @@ static void dai_select_tech(struct ai_type *ait,
 
       /* We only want it if we haven't got it (so AI is human after all) */
       if (steps > 0) {
-        values[i] += plr_data->tech_want[i];
+        values[i] = (int) (values[i] + plr_data->tech_want[i]);
         advance_index_iterate_max(A_FIRST, k, ac) {
           if (research_goal_tech_req(presearch, i, k)) {
-            values[k] += plr_data->tech_want[i] / steps;
+            values[k] = (int) (values[k] + plr_data->tech_want[i] / steps);
           }
         } advance_index_iterate_max_end;
       }
