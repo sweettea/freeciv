@@ -325,7 +325,7 @@ static void consider_worker_action(const struct player *pplayer,
   bool improves;
   adv_want total_value = 0;
   adv_want base_value = 0;
-  int old_improvement_value;
+  adv_want old_improvement_value;
 
   fc_assert(act != ACTIVITY_LAST);
 
