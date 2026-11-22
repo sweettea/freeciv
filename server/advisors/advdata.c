@@ -994,7 +994,7 @@ adv_want adv_gov_player_bonus_want(struct player *pplayer)
 void adv_best_government(struct player *pplayer)
 {
   struct adv_data *adv = adv_data_get(pplayer, nullptr);
-  int best_val = 0;
+  adv_want best_val = 0;
   struct government *current_gov = government_of_player(pplayer);
 
   adv->goal.govt.gov = current_gov;
