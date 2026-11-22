@@ -341,7 +341,7 @@ static bool genhash_maybe_resize(struct genhash *pgenhash, bool expandingp)
     return FALSE;
   }
   if (expandingp) {
-    limit = FULL_RATIO * pgenhash->num_buckets;
+    limit = (size_t) (FULL_RATIO * pgenhash->num_buckets);
     if (pgenhash->num_entries < limit) {
       return FALSE;
     }
@@ -349,7 +349,7 @@ static bool genhash_maybe_resize(struct genhash *pgenhash, bool expandingp)
     if (pgenhash->num_buckets <= MIN_BUCKETS) {
       return FALSE;
     }
-    limit = MIN_RATIO * pgenhash->num_buckets;
+    limit = (size_t) (MIN_RATIO * pgenhash->num_buckets);
     if (pgenhash->num_entries > limit) {
       return FALSE;
     }

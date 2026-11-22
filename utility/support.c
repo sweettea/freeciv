@@ -145,7 +145,7 @@ static void icu_buffers_initial(void)
 ****************************************************************************/
 static void icu_buffers_increase(void)
 {
-  icu_buffer_uchars *= 1.5;
+  icu_buffer_uchars = (int) (icu_buffer_uchars * 1.5);
   icu_buffer1 = fc_realloc(icu_buffer1, (icu_buffer_uchars + 1) * sizeof(UChar));
   icu_buffer2 = fc_realloc(icu_buffer2, (icu_buffer_uchars + 1) * sizeof(UChar));
 
@@ -668,7 +668,8 @@ char *fc_strrep_resize(char *str, size_t *len, const char *search,
     return str;
   }
 
-  len_max = ceil((double)strlen(str) * strlen(replace) / strlen(search)) + 1;
+  len_max = (size_t) (ceil((double)strlen(str) * strlen(replace)
+                           / strlen(search)) + 1);
   if ((*len) < len_max) {
     /* Replace string is longer than search string; allocate enough memory
      * for the worst case */
