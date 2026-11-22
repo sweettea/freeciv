@@ -450,7 +450,7 @@ void dai_adjust_policies(struct ai_type *ait, struct player *pplayer)
 
   multipliers_iterate(ppol) {
     if (multiplier_can_be_changed(ppol, pplayer)) {
-      int orig_value = 0;
+      adv_want orig_value = 0;
       int mp_val = player_multiplier_value(pplayer, ppol);
       int pidx = multiplier_index(ppol);
       bool better_found = FALSE;
@@ -461,7 +461,7 @@ void dai_adjust_policies(struct ai_type *ait, struct player *pplayer)
 
       /* Consider reducing policy value */
       if (mp_val > ppol->start) {
-        int new_value = 0;
+        adv_want new_value = 0;
 
         pplayer->multipliers[pidx].value = MAX(mp_val - ppol->step, ppol->start);
 
@@ -484,7 +484,7 @@ void dai_adjust_policies(struct ai_type *ait, struct player *pplayer)
 
       /* Consider increasing policy value */
       if (!better_found && mp_val < ppol->stop) {
-        int new_value = 0;
+        adv_want new_value = 0;
 
         pplayer->multipliers[pidx].value = MIN(mp_val + ppol->step, ppol->stop);
 
