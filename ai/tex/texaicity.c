@@ -139,11 +139,11 @@ void texai_city_worker_wants(struct ai_type *ait,
 
 struct texai_tile_state
 {
-  int uw_max_base; /* Value for the city working the tile */
-  int uw_max;      /* With road connectivity bonus */
-  int worst_worked;
-  int orig_worst_worked;
-  int old_worst_worked;
+  adv_want uw_max_base; /* Value for the city working the tile */
+  adv_want uw_max;      /* With road connectivity bonus */
+  adv_want worst_worked;
+  adv_want orig_worst_worked;
+  adv_want old_worst_worked;
   int *wants;
 };
 
@@ -158,7 +158,7 @@ static void texai_tile_worker_task_select(struct player *pplayer,
                                           struct texai_tile_state *state,
                                           enum texai_worker_task_limitation limit)
 {
-  int orig_value;
+  adv_want orig_value;
   bool potential_worst_worked = FALSE;
   const struct civ_map *nmap = &(wld.map);
 
@@ -217,12 +217,12 @@ static void texai_tile_worker_task_select(struct player *pplayer,
     } unit_list_iterate_end;
 
     if (possible) {
-      int value = adv_city_worker_act_get(pcity, cindex,
-                                          action_id_get_activity(act));
+      adv_want value = adv_city_worker_act_get(pcity, cindex,
+                                               action_id_get_activity(act));
 
       if (tile_worked(ptile) == pcity) {
         if ((value - orig_value) * TWMP > worked->want) {
-          worked->want       = TWMP * (value - orig_value);
+          worked->want       = (int) (TWMP * (value - orig_value));
           worked->ptile      = ptile;
           worked->act        = action_id_get_activity(act);
           worked->tgt        = nullptr;
@@ -249,7 +249,7 @@ static void texai_tile_worker_task_select(struct player *pplayer,
         if (value > orig_value && value > state->uw_max) {
           state->uw_max        = value;
           state->uw_max_base   = value;
-          unworked->want       = TWMP * (value - orig_value);
+          unworked->want       = (int) (TWMP * (value - orig_value));
           unworked->ptile      = ptile;
           unworked->act        = action_id_get_activity(act);
           unworked->tgt        = nullptr;
@@ -310,7 +310,7 @@ static void texai_tile_worker_task_select(struct player *pplayer,
 
     if (paction != nullptr) {
       adv_want base_value;
-      int value;
+      adv_want value;
       adv_want extra;
       bool consider = TRUE;
       struct road_type *proad;
@@ -384,7 +384,7 @@ static void texai_tile_worker_task_select(struct player *pplayer,
 
       if (tile_worked(ptile) == pcity) {
         if ((value - orig_value) * TWMP > worked->want) {
-          worked->want       = TWMP * (value - orig_value);
+          worked->want       = (int) (TWMP * (value - orig_value));
           worked->ptile      = ptile;
           worked->act        = action_get_activity(paction);
           worked->tgt        = tgt;
@@ -412,7 +412,7 @@ static void texai_tile_worker_task_select(struct player *pplayer,
         if (value > orig_value && value > state->uw_max) {
           state->uw_max        = value;
           state->uw_max_base   = base_value;
-          unworked->want       = TWMP * (value - orig_value);
+          unworked->want       = (int) (TWMP * (value - orig_value));
           unworked->ptile      = ptile;
           unworked->act        = action_get_activity(paction);
           unworked->tgt        = tgt;
