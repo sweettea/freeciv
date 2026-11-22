@@ -31,7 +31,8 @@ else
 endif
 
 c_args = [
-  '-Wnested-externs'
+  '-Wnested-externs',
+  '-Wfloat-conversion'
   ]
 
 c_cpp_args = [
