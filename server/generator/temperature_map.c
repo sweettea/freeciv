@@ -135,16 +135,16 @@ void create_tmap(bool real)
       tmap(ptile) = t;
     } else {
       /* High land can be 30% cooler */
-      float height = - 0.3 * MAX(0, hmap(ptile) - hmap_shore_level)
-          / (hmap_max_level - hmap_shore_level);
+      float height = (float) (- 0.3 * MAX(0, hmap(ptile) - hmap_shore_level)
+                              / (hmap_max_level - hmap_shore_level));
       int tcn = count_terrain_class_near_tile(&(wld.map), ptile, FALSE, TRUE, TC_OCEAN);
       /* Near ocean temperature can be 15% more "temperate" */
-      float temperate = (0.15 * (wld.map.server.temperature / 100 - t
-                                 / MAX_COLATITUDE)
-                         * 2 * MIN(50, tcn)
-                         / 100);
+      float temperate = (float) (0.15 * (wld.map.server.temperature / 100 - t
+                                         / MAX_COLATITUDE)
+                                 * 2 * MIN(50, tcn)
+                                 / 100);
 
-      tmap(ptile) =  t * (1.0 + temperate) * (1.0 + height);
+      tmap(ptile) = (int) (t * (1.0 + temperate) * (1.0 + height));
     }
   } whole_map_iterate_end;
 

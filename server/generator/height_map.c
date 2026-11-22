@@ -39,18 +39,18 @@ static float hmap_pole_factor(struct tile *ptile)
   if (near_singularity(ptile)) {
     /* Map edge near pole: clamp to what linear ramp would give us at pole
      * (maybe greater than 0) */
-    factor = (100 - wld.map.server.flatpoles) / 100.0;
+    factor = (float) ((100 - wld.map.server.flatpoles) / 100.0);
   } else if (wld.map.server.flatpoles > 0) {
     /* Linear ramp down from 100% at 2.5*ICE_BASE_LEVEL to (100-flatpoles) %
      * at the poles */
-    factor = 1 - ((1 - (map_colatitude(ptile) / (2.5 * ICE_BASE_LEVEL)))
-                  * wld.map.server.flatpoles / 100);
+    factor = (float) (1 - ((1 - (map_colatitude(ptile) / (2.5 * ICE_BASE_LEVEL)))
+                           * wld.map.server.flatpoles / 100));
   }
   if (wld.map.server.separatepoles
       && map_colatitude(ptile) >= 2 * ICE_BASE_LEVEL) {
     /* A band of low height to try to separate the pole (this function is
      * only assumed to be called <= 2.5*ICE_BASE_LEVEL) */
-    factor = MIN(factor, 0.1);
+    factor = (float) MIN(factor, 0.1);
   }
 
   return factor;
@@ -66,7 +66,7 @@ void normalize_hmap_poles(void)
 {
   whole_map_iterate(&(wld.map), ptile) {
     if (map_colatitude(ptile) <= 2.5 * ICE_BASE_LEVEL) {
-      hmap(ptile) *= hmap_pole_factor(ptile);
+      hmap(ptile) = (int) (hmap(ptile) * hmap_pole_factor(ptile));
     } else if (near_singularity(ptile)) {
       /* Near map edge but not near pole. */
       hmap(ptile) = 0;
@@ -88,7 +88,7 @@ void renormalize_hmap_poles(void)
 
       if (factor > 0) {
         /* Invert the previously applied function */
-        hmap(ptile) /= factor;
+        hmap(ptile) = (int) (hmap(ptile) / factor);
       }
     }
   } whole_map_iterate_end;

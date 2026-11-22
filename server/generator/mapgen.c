@@ -1498,13 +1498,14 @@ bool map_fractal_generate(bool autosize, struct unit_type *initial_unit)
 static void adjust_terrain_param(void)
 {
   int polar = 2 * ICE_BASE_LEVEL * wld.map.server.landpercent / MAX_COLATITUDE;
-  float mount_factor = (100.0 - polar - 30 * 0.8) / 10000;
-  float factor = (100.0 - polar - wld.map.server.steepness * 0.8) / 10000;
+  float mount_factor = (float) ((100.0 - polar - 30 * 0.8) / 10000);
+  float factor
+    = (float) ((100.0 - polar - wld.map.server.steepness * 0.8) / 10000);
 
-  mountain_pct = mount_factor * wld.map.server.steepness * 90;
+  mountain_pct = (int) (mount_factor * wld.map.server.steepness * 90);
 
   /* 27 % if wetness == 50 & */
-  forest_pct = factor * (wld.map.server.wetness * 40 + 700);
+  forest_pct = (int) (factor * (wld.map.server.wetness * 40 + 700));
   jungle_pct = forest_pct * (MAX_COLATITUDE - TROPICAL_LEVEL)
     / (MAX_COLATITUDE * 2);
   forest_pct -= jungle_pct;
@@ -1513,10 +1514,10 @@ static void adjust_terrain_param(void)
   river_pct = (100 - polar) * (3 + wld.map.server.wetness / 12) / 100;
 
   /* 7 % if wetness == 50 && temperature == 50 */
-  swamp_pct = factor * MAX(0, (wld.map.server.wetness * 12 - 150
-                               + wld.map.server.temperature * 10));
-  desert_pct = factor * MAX(0, (wld.map.server.temperature * 15 - 250
-                                + (100 - wld.map.server.wetness) * 10));
+  swamp_pct = (int) (factor * MAX(0, (wld.map.server.wetness * 12 - 150
+                                       + wld.map.server.temperature * 10)));
+  desert_pct = (int) (factor * MAX(0, (wld.map.server.temperature * 15 - 250
+                                        + (100 - wld.map.server.wetness) * 10)));
 }
 
 /**********************************************************************//**

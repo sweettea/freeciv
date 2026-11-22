@@ -190,8 +190,10 @@ bool is_normal_nat_pos(int x, int y)
 **************************************************************************/
 void smooth_int_map(int *int_map, bool zeroes_at_edges)
 {
-  static const float weight_standard[5] = { 0.13, 0.19, 0.37, 0.19, 0.13 };
-  static const float weight_isometric[5] = { 0.15, 0.21, 0.29, 0.21, 0.15 };
+  static const float weight_standard[5]
+    = { 0.13f, 0.19f, 0.37f, 0.19f, 0.13f };
+  static const float weight_isometric[5]
+    = { 0.15f, 0.21f, 0.29f, 0.21f, 0.15f };
   const float *weight;
   bool axe = TRUE;
   int *target_map, *source_map;
@@ -214,7 +216,7 @@ void smooth_int_map(int *int_map, bool zeroes_at_edges)
       if (zeroes_at_edges) {
         D = 1;
       }
-      target_map[tile_index(ptile)] = (float)N / D;
+      target_map[tile_index(ptile)] = (int) ((float)N / D);
     } whole_map_iterate_end;
 
     if (MAP_IS_ISOMETRIC) {

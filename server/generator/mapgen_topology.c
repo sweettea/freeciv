@@ -89,8 +89,8 @@ static void set_sizes(double size, int Xratio, int Yratio)
    * that may be importante for some topologies.
    */
   const int i_size
-    = sqrt((float)(size)
-           / (float)(Xratio * Yratio * iso * even * even)) + 0.49;
+    = (int) (sqrt((float)(size)
+                  / (float)(Xratio * Yratio * iso * even * even)) + 0.49);
 
   /* Now build xsize and ysize value as described above. */
   wld.map.xsize = Xratio * i_size * even;
@@ -173,7 +173,8 @@ void generator_init_topology(bool autosize)
 
     switch (wld.map.server.mapsize) {
     case MAPSIZE_XYSIZE:
-      wld.map.server.size = (float)(wld.map.xsize * wld.map.ysize) / 1000.0 + 0.5;
+      wld.map.server.size
+        = (int) ((float)(wld.map.xsize * wld.map.ysize) / 1000.0 + 0.5);
       wld.map.server.tilesperplayer = ((map_num_tiles() * wld.map.server.landpercent)
                                    / (player_count() * 100));
       log_normal(_("Creating a map of size %d x %d = %d tiles (map size: "
@@ -200,7 +201,7 @@ void generator_init_topology(bool autosize)
                      "maximal size %d."), wld.map.server.tilesperplayer,
                    player_count(), wld.map.server.size);
       } else {
-        wld.map.server.size = (double) map_size / 1000.0 + 0.5;
+        wld.map.server.size = (int) ((double) map_size / 1000.0 + 0.5);
         log_normal(_("Setting map size to %d (approx. %d (land) tiles for "
                      "each of the %d player(s))."), wld.map.server.size,
                    wld.map.server.tilesperplayer, player_count());
@@ -218,7 +219,7 @@ void generator_init_topology(bool autosize)
       break;
     }
   } else {
-    wld.map.server.size = (double) map_num_tiles() / 1000.0 + 0.5;
+    wld.map.server.size = (int) ((double) map_num_tiles() / 1000.0 + 0.5);
     wld.map.server.tilesperplayer = ((map_num_tiles() * wld.map.server.landpercent)
                                  / (player_count() * 100));
   }
@@ -269,7 +270,7 @@ void generator_init_topology(bool autosize)
 ****************************************************************************/
 int get_sqsize(void)
 {
-  int sqsize = sqrt(MAP_INDEX_SIZE / 1000);
+  int sqsize = (int) sqrt(MAP_INDEX_SIZE / 1000);
 
   return MAX(1, sqsize);
 }

@@ -411,8 +411,8 @@ bool create_start_positions(enum map_startpos mode,
 
   /* the variable way is the last possibility */
   if (MAPSTARTPOS_VARIABLE == mode) {
-    min_goodies_per_player = total_goodies * (0.65 + 0.8 * efactor)
-      / (1 + efactor)  / player_count();
+    min_goodies_per_player = (int) (total_goodies * (0.65 + 0.8 * efactor)
+                                    / (1 + efactor)  / player_count());
   }
 
   {
@@ -502,7 +502,7 @@ bool create_start_positions(enum map_startpos mode,
                 islands[islands_index[(int) tile_continent(ptile)]].goodies);
       (void) map_startpos_new(ptile);
     } else {
-      data.min_value *= 0.95;
+      data.min_value = (int) (data.min_value * 0.95);
       if (data.min_value <= 10) {
         log_normal(_("The server appears to have gotten into an infinite "
                      "loop in the allocation of starting positions.\nMaybe "
