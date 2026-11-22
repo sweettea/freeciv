@@ -355,9 +355,9 @@ static void dai_choose_trade_route(struct ai_type *ait, struct city *pcity,
                + game.info.trade_world_rel_pct
                  * (10 * 40 / MAX(MAP_NATIVE_WIDTH, MAP_NATIVE_HEIGHT))) / 100;
 
-    income = pow(log(wd + 20 + 1.75 * max_trade_prod(pcity)) * 2, 2);
+    income = (int) pow(log(wd + 20 + 1.75 * max_trade_prod(pcity)) * 2, 2);
   } else /* assume CBS_CLASSIC */ {
-    income = (10 + 10) * (1.75 * pcity->surplus[O_TRADE]) / 24;
+    income = (int) ((10 + 10) * (1.75 * pcity->surplus[O_TRADE]) / 24);
   }
 
   /* A ruleset may use the Trade_Revenue_Bonus effect to reduce the one
@@ -378,7 +378,7 @@ static void dai_choose_trade_route(struct ai_type *ait, struct city *pcity,
                                    EFT_TRADE_REVENUE_BONUS);
 
   /* Be mercy full to players with small amounts. Round up. */
-  income = ceil((float)income * pow(2.0, (double)bonus / 1000.0));
+  income = (int) ceil((float)income * pow(2.0, (double)bonus / 1000.0));
 
   if (dest_city_nat_same_cont) {
     pct = trade_route_type_trade_pct(TRT_NATIONAL);
@@ -443,7 +443,7 @@ static void dai_choose_trade_route(struct ai_type *ait, struct city *pcity,
 
   /* Don't pile too many of them */
   if (unassigned_caravans * 10 > want && want > 0.0) {
-    want = 0.1;
+    want = 0.1f;
   } else {
     want -= unassigned_caravans * 10; /* Don't pile too many of them */
   }
@@ -555,8 +555,10 @@ struct adv_choice *domestic_advisor_choose_build(struct ai_type *ait,
     }
 
     /* Adjust founder want by traits */
-    founder_want *= (double)ai_trait_get_value(TRAIT_EXPANSIONIST, pplayer)
-      / TRAIT_DEFAULT_VALUE;
+    founder_want = (adv_want) (founder_want
+                               * ((double)ai_trait_get_value(TRAIT_EXPANSIONIST,
+                                                             pplayer)
+                                  / TRAIT_DEFAULT_VALUE));
 
     if (founder_type
         && pcity->surplus[O_FOOD] >= utype_upkeep_cost(founder_type, nullptr,
@@ -617,8 +619,9 @@ struct adv_choice *domestic_advisor_choose_build(struct ai_type *ait,
     cur = adv_new_choice();
     adv_choice_set_use(cur, "improvement");
     building_advisor_choose(pcity, cur);
-    cur->want = cur->want * (0.5 + (ai_trait_get_value(TRAIT_BUILDER, pplayer)
-                                    / TRAIT_DEFAULT_VALUE / 2));
+    cur->want = (adv_want) (cur->want
+                            * (0.5 + (ai_trait_get_value(TRAIT_BUILDER, pplayer)
+                                      / TRAIT_DEFAULT_VALUE / 2)));
     choice = adv_better_choice_free(choice, cur);
 
     /* Consider building caravan-type units for trade route */
@@ -631,7 +634,7 @@ struct adv_choice *domestic_advisor_choose_build(struct ai_type *ait,
   if (choice->want > DAI_WANT_DOMESTIC_MAX) {
     /* If we don't do following, we buy caravans in city X when we should be
      * saving money to buy defenses for city Y. -- Syela */
-    choice->want = DAI_WANT_DOMESTIC_MAX;
+    choice->want = (adv_want) DAI_WANT_DOMESTIC_MAX;
   }
 
   return choice;

@@ -278,7 +278,7 @@ adv_want dai_effect_value(struct player *pplayer,
        * Bulbs should be amortized properly for each turn.
        * We use formula for the sum of geometric series:
        */
-      value = bulbs * (1.0 - pow(1.0 - (1.0 / MORT), turns)) * MORT;
+      value = (int) (bulbs * (1.0 - pow(1.0 - (1.0 / MORT), turns)) * MORT);
 
       value = value  * (100 - game.server.freecost)
         * (nplayers - amount) / (nplayers * amount * 100);
@@ -726,12 +726,12 @@ adv_want dai_effect_value(struct player *pplayer,
                                  }, NULL, EFT_TRADE_REVENUE_BONUS);
 
       trait = ai_trait_get_value(TRAIT_TRADER, pplayer);
-      v += amount
-        * (pow(2.0,
-               (double) bonus / 1000.0)
-           + c)
-        * trait
-        / TRAIT_DEFAULT_VALUE;
+      v = (adv_want) (v + amount
+                      * (pow(2.0,
+                             (double) bonus / 1000.0)
+                         + c)
+                      * trait
+                      / TRAIT_DEFAULT_VALUE);
       if (city_num_trade_routes(pcity) >= max_trade_routes(pcity)
           && amount > 0) {
         /* Has no free trade routes before this */

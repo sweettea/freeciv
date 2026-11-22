@@ -201,7 +201,7 @@ static bool dai_gothere_bodyguard(struct ai_type *ait,
   ptype = unit_type_get(punit);
   danger /= (ptype->move_rate / SINGLE_MOVE);
   if (unit_has_type_flag(punit, UTYF_IGTER)) {
-    danger /= 1.5;
+    danger = (unsigned) (danger / 1.5);
   }
 
   vlevel = utype_veteran_level(ptype, punit->veteran);

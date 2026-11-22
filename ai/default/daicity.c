@@ -237,7 +237,7 @@ static void dai_barbarian_choose_build(struct player *pplayer,
   if (bestunit) {
     choice->value.utype = bestunit;
     /* "Overriding military emergency" indicator */
-    choice->want   = DAI_WANT_MILITARY_EMERGENCY;
+    choice->want   = (adv_want) DAI_WANT_MILITARY_EMERGENCY;
     choice->type   = CT_ATTACKER;
     adv_choice_set_use(choice, "barbarian");
   } else {
@@ -1517,8 +1517,8 @@ adv_want dai_city_want(struct player *pplayer, struct city *acity,
      * than usually.
      * Smallest tax rate we can have here is
      * 60% -> factor (60 - 40) / 14.0 = 1.43 */
-    want += prod[O_GOLD] * adv->gold_priority
-            * (pplayer->economic.tax - 40) / 14.0;
+    want = (adv_want) (want + prod[O_GOLD] * adv->gold_priority
+                       * (pplayer->economic.tax - 40) / 14.0);
   } else {
     want += prod[O_GOLD] * adv->gold_priority;
   }
@@ -1667,7 +1667,7 @@ static void adjust_improvement_wants_by_effects(struct ai_type *ait,
     if (improvement_has_flag(pimprove, IF_GOLD)) {
       v += TRADE_WEIGHTING / 10;
     } else if (improvement_has_flag(pimprove, IF_INFRA)) {
-      v += INFRA_WEIGHTING / 10;
+      v = (adv_want) (v + INFRA_WEIGHTING / 10);
     }
     /* Without relevant flags, base want remains 0. */
   } else {
@@ -2036,13 +2036,13 @@ void dai_build_adv_adjust(struct ai_type *ait, struct player *pplayer,
           if (is_great_wonder(pimprove)) {
             /* Not only would we get the wonder, but we would also prevent
              * opponents from getting it. */
-            pcity->server.adv->building_want[idx] *= 1.5;
+            pcity->server.adv->building_want[idx] *= 1.5f;
 
             if (pcity->production.kind == VUT_IMPROVEMENT
                 && is_great_wonder(pcity->production.value.building)) {
               /* If we already are building a great wonder, prefer continuing
                * to do so over stopping it */
-              pcity->server.adv->building_want[idx] *= 1.25;
+              pcity->server.adv->building_want[idx] *= 1.25f;
             }
           }
 

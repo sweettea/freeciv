@@ -113,7 +113,7 @@ void texai_city_worker_wants(struct ai_type *ait,
 
     twant -= 20 * ptype->pop_cost;
     twant -= ptype->build_cost;
-    twant -= ptype->upkeep[O_FOOD] * FOOD_WEIGHTING / 2;
+    twant = (int) (twant - ptype->upkeep[O_FOOD] * FOOD_WEIGHTING / 2);
 
     /* Massage our desire based on available statistics to prevent
      * overflooding with worker type units if they come cheap in

@@ -239,13 +239,14 @@ void dai_choose_diplomat_offensive(struct ai_type *ait,
         && (incite_cost < pplayer->economic.gold - expenses)) {
       /* incite gain (FIXME: we should count wonders too but need to
          cache that somehow to avoid CPU hog -- Per) */
-      gain_incite = acity->prod[O_FOOD] * FOOD_WEIGHTING
-                    + acity->prod[O_SHIELD] * SHIELD_WEIGHTING
-                    + (acity->prod[O_LUXURY]
-                       + acity->prod[O_GOLD]
-                       + acity->prod[O_SCIENCE]) * TRADE_WEIGHTING;
-      gain_incite *= SHIELD_WEIGHTING; /* WAG cost to take city otherwise */
-      gain_incite -= incite_cost * TRADE_WEIGHTING;
+      gain_incite = (int) (acity->prod[O_FOOD] * FOOD_WEIGHTING
+                           + acity->prod[O_SHIELD] * SHIELD_WEIGHTING
+                           + (acity->prod[O_LUXURY]
+                              + acity->prod[O_GOLD]
+                              + acity->prod[O_SCIENCE]) * TRADE_WEIGHTING);
+      /* WAG cost to take city otherwise */
+      gain_incite = (int) (gain_incite * SHIELD_WEIGHTING);
+      gain_incite = (int) (gain_incite - incite_cost * TRADE_WEIGHTING);
     }
     if ((research_get(city_owner(acity))->techs_researched
          > presearch->techs_researched)
@@ -263,11 +264,12 @@ void dai_choose_diplomat_offensive(struct ai_type *ait,
        * 'game.info.game.info.tech_cost_style' is set to
        * TECH_COST_CIV1CIV2. */
       gain_theft =
-          (research_total_bulbs_required(presearch, presearch->researching,
-                                         FALSE) * TRADE_WEIGHTING);
+          (int) (research_total_bulbs_required(presearch,
+                                               presearch->researching,
+                                               FALSE) * TRADE_WEIGHTING);
     }
     gain = MAX(gain_incite, gain_theft);
-    loss = utype_build_shield_cost(pcity, nullptr, ut) * SHIELD_WEIGHTING;
+    loss = (int) (utype_build_shield_cost(pcity, nullptr, ut) * SHIELD_WEIGHTING);
 
     /* Probability to succeed, assuming no defending diplomat */
     p_success = game.server.diplchance;

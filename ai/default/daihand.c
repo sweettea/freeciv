@@ -723,7 +723,7 @@ static void dai_manage_government(struct ai_type *ait, struct player *pplayer)
   } else if (adv->goal.govt.val > 0) {
     /* We have few cities in the beginning, compensate for this to ensure
      * that we are sufficiently forward-looking. */
-    int want = MAX(adv->goal.govt.val, 100);
+    int want = (int) MAX(adv->goal.govt.val, 100);
     struct nation_type *pnation = nation_of_player(pplayer);
     struct ai_plr *plr_data = def_ai_player_data(pplayer, ait);
 

@@ -169,7 +169,8 @@ static int dai_goldequiv_tech(struct ai_type *ait,
     return 0;
   }
   bulbs = research_goal_bulbs_required(presearch, tech) * 3;
-  tech_want = MAX(plr_data->tech_want[tech], 0) / MAX(game.info.turn, 1);
+  tech_want = (int) (MAX(plr_data->tech_want[tech], 0)
+                     / MAX(game.info.turn, 1));
   worth = bulbs + tech_want;
   if (TECH_PREREQS_KNOWN == state) {
     worth /= 2;
@@ -918,7 +919,7 @@ static int dai_war_desire(struct ai_type *ait, struct player *pplayer,
   }
 
   /* Amortize by distance */
-  want = amortize(want, distance);
+  want = (int) amortize(want, distance);
 
   if (pplayers_allied(pplayer, target)) {
     want /= 4;
@@ -1141,7 +1142,7 @@ void dai_diplomacy_begin_new_phase(struct ai_type *ait, struct player *pplayer)
     }
 
     /* Edge love towards zero */
-    *love -= *love * ((double)ai->diplomacy.love_coeff / 100.0);
+    *love = (int) (*love - *love * ((double)ai->diplomacy.love_coeff / 100.0));
 
     /* AI love should always be in range [-MAX_AI_LOVE..MAX_AI_LOVE] */
     *love = MAX(-MAX_AI_LOVE, MIN(MAX_AI_LOVE, *love));
@@ -1702,9 +1703,10 @@ void dai_diplomacy_actions(struct ai_type *ait, struct player *pplayer)
 
   aggr = ai_trait_get_value(TRAIT_AGGRESSIVE, pplayer);
   max_sr = TRAIT_MAX_VALUE_SR;
-  aggr_sr = sqrt(aggr);
+  aggr_sr = (float) sqrt(aggr);
 
-  war_threshold = (MAX_AI_LOVE * (0.70 + aggr_sr / max_sr / 2.0)) - MAX_AI_LOVE;
+  war_threshold = (int) ((MAX_AI_LOVE * (0.70 + aggr_sr / max_sr / 2.0))
+                         - MAX_AI_LOVE);
 
   if (need_targets && target && most_hatred < war_threshold
       && dai_diplomacy_get(ait, pplayer, target)->countdown == -1) {

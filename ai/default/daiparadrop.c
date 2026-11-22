@@ -168,9 +168,10 @@ static struct tile *find_best_tile_to_paradrop_to(struct ai_type *ait,
       } else {
         val += get_defender(nmap, punit, target, nullptr)->hp * 100;
       }
-      val *= unit_win_chance(nmap, punit,
-                             get_defender(nmap, punit, target, nullptr),
-                             nullptr);
+      val = (int) (val * unit_win_chance(nmap, punit,
+                                         get_defender(nmap, punit, target,
+                                                      nullptr),
+                                         nullptr));
       val += pterrain->defense_bonus / 10;
       val -= punit->hp * 100;
 

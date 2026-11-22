@@ -99,7 +99,8 @@ struct unit_type *dai_choose_defender_versus(struct city *pcity,
   simple_ai_unit_type_iterate(punittype) {
     if (can_city_build_unit_now(nmap, pcity, punittype, RPT_CERTAIN)) {
       int fpatt, fpdef, defense, attack;
-      double want, loss, cost = utype_build_shield_cost(pcity, nullptr, punittype);
+      double want, loss;
+      int cost = utype_build_shield_cost(pcity, nullptr, punittype);
       struct unit *defender;
       int veteran = get_unittype_bonus(city_owner(pcity), pcity->tile,
                                        punittype, nullptr,
@@ -1423,7 +1424,8 @@ static void process_attacker_want(struct ai_type *ait,
           if (owner_size <= FINISH_HIM_CITY_COUNT) {
             finishing_factor = (2 - (float)owner_size / FINISH_HIM_CITY_COUNT);
           }
-          desire = CITY_CONQUEST_WORTH(acity, acity_data) * 10 * finishing_factor;
+          desire = (adv_want) (CITY_CONQUEST_WORTH(acity, acity_data) * 10
+                               * finishing_factor);
         } else {
           desire = 0;
         }
@@ -1638,7 +1640,8 @@ static struct adv_choice *kill_something_with(struct ai_type *ait,
       if (owner_size <= FINISH_HIM_CITY_COUNT) {
         finishing_factor = (2 - (float)owner_size / FINISH_HIM_CITY_COUNT);
       }
-      benefit += CITY_CONQUEST_WORTH(acity, acity_data) * finishing_factor / 3;
+      benefit = (adv_want) (benefit + CITY_CONQUEST_WORTH(acity, acity_data)
+                            * finishing_factor / 3);
     }
 
     /* end dealing with cities */
@@ -1782,9 +1785,10 @@ static void adjust_ai_unit_choice(struct city *pcity,
                                      choice->value.utype)) != B_LAST
        && !city_has_building(pcity, improvement_by_number(id))) {
     choice->value.building = improvement_by_number(id);
-    choice->want = choice->want * (0.5 + (ai_trait_get_value(TRAIT_BUILDER,
-                                                             city_owner(pcity))
-                                          / TRAIT_DEFAULT_VALUE / 2));
+    choice->want = (adv_want) (choice->want
+                               * (0.5 + (ai_trait_get_value(TRAIT_BUILDER,
+                                                            city_owner(pcity))
+                                         / TRAIT_DEFAULT_VALUE / 2)));
     choice->type = CT_BUILDING;
     adv_choice_set_use(choice, "veterancy building");
   }
@@ -1886,7 +1890,7 @@ struct adv_choice *military_advisor_choose_build(struct ai_type *ait,
        * nobody behind them. */
       if (dai_process_defender_want(ait, nmap, pplayer, pcity, danger, choice,
                                     martial_value)) {
-        choice->want = DAI_WANT_BELOW_MIL_EMERGENCY + danger;
+        choice->want = (adv_want) (DAI_WANT_BELOW_MIL_EMERGENCY + danger);
         adv_choice_set_use(choice, "first defender");
         build_walls = FALSE;
         def_unit_selected = TRUE;
@@ -1919,8 +1923,9 @@ struct adv_choice *military_advisor_choose_build(struct ai_type *ait,
           choice->value.building = pimprove;
           /* building_want is hacked by assess_danger() */
           choice->want = pcity->server.adv->building_want[wall_id];
-          choice->want = choice->want * (0.5 + (ai_trait_get_value(TRAIT_BUILDER, pplayer)
-                                                / TRAIT_DEFAULT_VALUE / 2));
+          choice->want = (adv_want) (choice->want
+                                     * (0.5 + (ai_trait_get_value(TRAIT_BUILDER, pplayer)
+                                               / TRAIT_DEFAULT_VALUE / 2)));
           if (urgency == 0 && choice->want > DAI_WANT_BELOW_MIL_EMERGENCY) {
             choice->want = DAI_WANT_BELOW_MIL_EMERGENCY;
           }

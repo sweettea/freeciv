@@ -127,7 +127,7 @@ static struct unit_type *dai_hunter_guess_best(struct city *pcity,
       desire /= 2;
     }
 
-    desire = amortize(desire,
+    desire = (int) amortize(desire,
                       (utype_build_shield_cost(pcity, NULL, ut)
                        / MAX(pcity->surplus[O_SHIELD], 1)));
 
@@ -197,7 +197,7 @@ static void dai_hunter_missile_want(struct player *pplayer,
       desire /= 2;
     }
 
-    desire = amortize(desire,
+    desire = (int) amortize(desire,
                       (utype_build_shield_cost(pcity, NULL, ut)
                        / MAX(pcity->surplus[O_SHIELD], 1)));
 
@@ -537,7 +537,8 @@ int dai_hunter_manage(struct ai_type *ait, struct player *pplayer,
       dai_hunter_juiciness(pplayer, punit, target, &stackthreat, &stackcost);
       defender = get_defender(nmap, punit, target_tile, NULL);
       if (defender != NULL) {
-        stackcost *= unit_win_chance(nmap, punit, defender, NULL);
+        stackcost = (unsigned) (stackcost
+                                * unit_win_chance(nmap, punit, defender, NULL));
       }
       if (stackcost < unit_build_shield_cost_base(punit)) {
         UNIT_LOG(LOGLEVEL_HUNT, punit, "%d is too expensive (it %d vs us %d)",
