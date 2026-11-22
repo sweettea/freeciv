@@ -415,7 +415,7 @@ int dio_put_bool32_raw(struct raw_data_out *d_out, bool value)
 int dio_put_ufloat_raw(struct raw_data_out *d_out, float value,
                        int float_factor)
 {
-  uint32_t v = value * float_factor;
+  uint32_t v = (uint32_t) (value * float_factor);
 
   FIELD_RANGE_TEST(fabsf((float) v / float_factor - value) > 1.1 / float_factor, ,
                    "Trying to put %f with factor %d in 32 bits; "
@@ -433,7 +433,7 @@ int dio_put_ufloat_raw(struct raw_data_out *d_out, float value,
 int dio_put_sfloat_raw(struct raw_data_out *d_out, float value,
                        int float_factor)
 {
-  int32_t v = value * float_factor;
+  int32_t v = (int32_t) (value * float_factor);
 
   FIELD_RANGE_TEST(fabsf((float) v / float_factor - value) > 1.1 / float_factor, ,
                    "Trying to put %f with factor %d in 32 bits; "
