@@ -944,8 +944,8 @@ static int compare_tile_type_by_stat(const void *va, const void *vb)
      and should only be considered equal, if equal in compare_key
      and O_TRADE */
   if (valuea != valueb) {
-    /* b-a so we sort big numbers first */
-    return valueb - valuea;
+    /* Sort big numbers first */
+    return valueb > valuea ? 1 : -1;
   }
 
   return compare_tile_type_by_lattice_order(*a, *b);
