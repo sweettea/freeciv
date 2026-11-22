@@ -314,7 +314,7 @@ static void consider_worker_action(const struct player *pplayer,
                                    bool in_use, int delay,
                                    adv_want *best_value,
                                    adv_want *best_old_tile_value,
-                                   int *best_extra,
+                                   adv_want *best_extra,
                                    bool *improve_worked,
                                    int *best_delay,
                                    enum unit_activity *best_act,
@@ -457,7 +457,7 @@ adv_want worker_evaluate_improvements(const struct civ_map *nmap,
                               * so that newv = 0 activities are not chosen. */
   adv_want best_newv = 0;
   bool improve_worked = FALSE;
-  int best_extra = 0;
+  adv_want best_extra = 0;
   int best_delay = 0;
 
   /* Closest worker, if any, headed towards target tile */
