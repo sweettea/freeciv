@@ -11,6 +11,7 @@ Some modifications have been done to them:
 - Cleared trailing tabs from ls_odbc.c
 - Fixed dead assignment from ls_sqlite3.c
   Upstream has an equivalent PR pending.
+- Made busy timeout conversion to int explicit in ls_sqlite3.c
 
 Only the files needed by freeciv are included here, not entire luasql
 source directory hierarchy.

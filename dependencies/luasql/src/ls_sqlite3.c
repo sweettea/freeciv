@@ -716,7 +716,7 @@ static int env_connect(lua_State *L)
     }
 
   if (lua_isnumber(L, 3)) {
-  	sqlite3_busy_timeout(conn, lua_tonumber(L,3)); /* TODO: remove this */
+  	sqlite3_busy_timeout(conn, (int) lua_tonumber(L,3)); /* TODO: remove this */
   }
 
   return create_connection(L, 1, conn);
