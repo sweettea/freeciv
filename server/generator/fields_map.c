@@ -24,21 +24,29 @@
 #include <string.h>
 
 /* utility */
+#include "fcintl.h"
 #include "log.h"
 #include "mem.h"
 #include "rand.h"
 
 /* common */
+#include "city.h"
 #include "extras.h"
 #include "game.h"
 #include "map.h"
+#include "player.h"
 #include "road.h"
 #include "terrain.h"
+#include "unittype.h"
+
+/* server */
+#include "gamehand.h"
 
 /* server/generator */
 #include "fields_math.h"
 #include "mapgen_topology.h"
 #include "mapgen_utils.h"
+#include "startpos.h"
 #include "temperature_map.h"
 
 #include "fields_map.h"
@@ -416,6 +424,31 @@ static const struct fields_settling settling = {
  * otherwise be the first land lost, though it is a city's only land. */
 #define FIELDS_WEAR_SHARE 0.1
 
+/* Worlds tried before keeping the best one seen. Each try draws new
+ * fields from the same random stream, so the map stays the same for a
+ * given seed. */
+#define FIELDS_TRIES 5
+
+/* A world is rejected if less than this share of its land (polar ice
+ * aside) is terrain a player may start on. */
+#define FIELDS_MIN_STARTER_SHARE 0.3
+
+/* A world is also rejected if a start the common code would place on
+ * it, in the 'startpos' mode asked for, has room on its continent for
+ * fewer cities than this, or than the city founders each player
+ * starts with ('startunits'), whichever is more: room for one city is
+ * no room to grow. See start_fit(). */
+#define FIELDS_START_CITIES 2
+
+/* When the mode asked for does not fit, a later mode whose least start
+ * has room for this many times the cities needed is preferred to one
+ * that fits with less, whatever their order in the fallback. The starts
+ * that end up short (the common code's own placing comes after
+ * resources and lakes) are those forecast with less: 36 of 106 such
+ * forecasts for SINGLE and 2or3 ended short, against none of 21 at
+ * twice the need or more, at 160x100, landmass 15 to 30. */
+#define FIELDS_START_SPARE 2.0
+
 /* The world being built, as plain arrays indexed by tile index. */
 struct fields_world {
   int n;
@@ -595,6 +628,16 @@ static void world_init(struct fields_world *w)
   w->max_octaves = fields_octaves(w->extent, 2, 0.5, 0.5,
                                   FIELDS_MAX_OCTAVES, weights);
   w->white = fc_malloc(sizeof(*w->white) * w->n * w->max_octaves);
+}
+
+/**********************************************************************//**
+  Clear what a try at the world sets only in places, before the next.
+**************************************************************************/
+static void world_clear(struct fields_world *w)
+{
+  memset(w->ice, 0, sizeof(*w->ice) * w->n);
+  memset(w->lake, 0, sizeof(*w->lake) * w->n);
+  memset(w->river, 0, sizeof(*w->river) * w->n);
 }
 
 /**********************************************************************//**
@@ -2043,9 +2086,299 @@ static bool choose_terrain(const struct fields_world *w,
 }
 
 /**********************************************************************//**
+  The rejection rule: how many more start-worthy tiles (terrain with the
+  Starter flag) the world would need for FIELDS_MIN_STARTER_SHARE of its
+  land. 0 means the world is accepted.
+**************************************************************************/
+static int starter_shortfall(const struct fields_world *w,
+                             struct terrain **ter, int *land,
+                             int *starters)
+{
+  int i;
+
+  *land = 0;
+  *starters = 0;
+  for (i = 0; i < w->n; i++) {
+    if (!w->water[i] && !w->ice[i]) {
+      (*land)++;
+      *starters += terrain_has_flag(ter[i], TER_STARTER);
+    }
+  }
+  return MAX(0, (int) ceil(*land * FIELDS_MIN_STARTER_SHARE) - *starters);
+}
+
+/* The common code's ways of placing players on continents (the
+ * 'startpos' setting), in the order mapgen.c falls back from one to
+ * the next when one fails. */
+#define FIELDS_START_VARIABLE 3
+#define FIELDS_START_MODES 4
+
+/* How a world suits the start positions the common code will give it. */
+struct start_fit {
+  int mode;      /* The FIELDS_START_* mode to use */
+  int steps;     /* Its steps from the mode asked for, along the common
+                  * code's fallback; FIELDS_START_MODES if none fits */
+  float room;    /* Least room for cities at any start in that mode */
+};
+
+/* The 'startpos' value of each FIELDS_START_* mode, and its name. */
+static const enum map_startpos start_modes[FIELDS_START_MODES] = {
+  MAPSTARTPOS_SINGLE, MAPSTARTPOS_2or3, MAPSTARTPOS_ALL,
+  MAPSTARTPOS_VARIABLE
+};
+static const char *const start_mode_names[FIELDS_START_MODES] = {
+  "SINGLE", "2or3", "ALL", "VARIABLE"
+};
+
+/**********************************************************************//**
+  The FIELDS_START_* mode the 'startpos' setting asks for; the default
+  is VARIABLE, as create_start_positions() makes it.
+**************************************************************************/
+static int asked_start_mode(void)
+{
+  int m;
+
+  for (m = 0; m < FIELDS_START_MODES; m++) {
+    if (start_modes[m] == wld.map.server.startpos) {
+      return m;
+    }
+  }
+
+  return FIELDS_START_VARIABLE;
+}
+
+/**********************************************************************//**
+  The cities a start needs room for: FIELDS_START_CITIES, or the city
+  founders in 'startunits' if there are more.
+**************************************************************************/
+static int start_cities(void)
+{
+  const char *c;
+  int founders = 0;
+
+  for (c = game.server.start_units; *c != '\0'; c++) {
+    founders += *c == 'c';
+  }
+
+  return MAX(FIELDS_START_CITIES, founders);
+}
+
+/**********************************************************************//**
+  The unit a player's start must suit, as the server hands it to
+  map_fractal_generate(): the first in 'startunits' the ruleset has.
+**************************************************************************/
+static struct unit_type *start_unit(void)
+{
+  struct unit_type *utype = nullptr;
+  int i, len = strlen(game.server.start_units);
+
+  for (i = 0; utype == nullptr && i < len; i++) {
+    utype = crole_to_unit_type(game.server.start_units[i], nullptr);
+  }
+
+  return utype != nullptr ? utype : get_role_unit(L_FIRSTBUILD, 0);
+}
+
+/**********************************************************************//**
+  A city's work area at the ruleset's initial radius, for
+  fields_city_sites().
+**************************************************************************/
+static int city_area(int tile, int *out, void *data)
+{
+  const int *radius_sq = data;
+  struct tile *center = index_to_tile(&(wld.map), tile);
+  int len = 0;
+
+  city_tile_iterate(&(wld.map), *radius_sq, center, ptile) {
+    out[len++] = tile_index(ptile);
+  } city_tile_iterate_end;
+
+  return len;
+}
+
+/**********************************************************************//**
+  Put ter[] and river[] on the map, in place of any river already
+  there; returns the river tiles. With 'drown', land with no land
+  around it that is not frozen becomes the shallowest sea, as
+  remove_tiny_islands() will make it when 'tinyisles' is off.
+**************************************************************************/
+static int write_world(const struct fields_world *w, struct terrain **ter,
+                       struct extra_type **river, bool drown)
+{
+  int rivers = 0;
+
+  whole_map_iterate(&(wld.map), ptile) {
+    int i = tile_index(ptile), d;
+    struct terrain *pterrain = ter[i];
+    bool alone = drown && !w->water[i]
+                 && pterrain->property[MG_FROZEN] == 0;
+
+    for (d = 0; alone && d < FIELDS_DIRS; d++) {
+      int j = w->adj[i * FIELDS_DIRS + d];
+
+      alone = j < 0 || w->water[j];
+    }
+    if (alone) {
+      pterrain = most_shallow_ocean(terrain_has_flag(ter[i], TER_FROZEN));
+    }
+    tile_set_terrain(ptile, pterrain);
+    extra_type_by_cause_iterate(EC_ROAD, pextra) {
+      if (tile_has_extra(ptile, pextra)
+          && road_has_flag(extra_road_get(pextra), RF_RIVER)) {
+        tile_remove_extra(ptile, pextra);
+      }
+    } extra_type_by_cause_iterate_end;
+    if (river[i] != nullptr && pterrain == ter[i]
+        && terrain_has_flag(pterrain, TER_CAN_HAVE_RIVER)) {
+      tile_add_extra(ptile, river[i]);
+      rivers++;
+    }
+  } whole_map_iterate_end;
+
+  return rivers;
+}
+
+/**********************************************************************//**
+  Remove every start position.
+**************************************************************************/
+static void clear_start_positions(void)
+{
+  while (map_startpos_count() > 0) {
+    struct tile *ptile = nullptr;
+
+    map_startpos_iterate(psp) {
+      ptile = startpos_tile(psp);
+      break;
+    } map_startpos_iterate_end;
+    map_startpos_remove(ptile);
+  }
+}
+
+/**********************************************************************//**
+  How the world in ter[] and river[] suits its start positions. The
+  world is put on the map as the common code will see it, continents
+  numbered, and create_start_positions() asked where it would place the
+  players: in the 'startpos' mode asked for, then in each mode after it
+  along mapgen.c's fallback (SINGLE, 2or3, ALL, VARIABLE). A start's
+  room is how many cities its continent holds without two sharing a
+  tile of their work areas, filled outward from the starts on it
+  (fields_city_sites()), over the starts on that continent. The mode
+  asked for is used if its least room is at least 'need'; otherwise
+  the best later one by fields_fit_better(): the first with
+  FIELDS_START_SPARE times 'need' to spare, else the first that fits,
+  else the one with the most room. The random state is restored
+  after each placing, and the start positions removed, so the world
+  and the game go on as if this had not been asked. Resources and huts,
+  which come later, change a few tiles' worth, so the common code's own
+  placing afterwards can differ a little from this one.
+**************************************************************************/
+static void start_fit(const struct fields_world *w, struct terrain **ter,
+                      struct extra_type **river, int need,
+                      struct start_fit *fit)
+{
+  struct unit_type *initial = start_unit();
+  int radius_sq = game.info.init_city_radius_sq;
+  int asked = asked_start_mode();
+  int *label = fc_malloc(sizeof(*label) * w->n);
+  bool *site = fc_malloc(sizeof(*site) * w->n);
+  bool *from = fc_calloc(w->n, sizeof(*from));
+  int *room, *starts, count, m, steps;
+  RANDOM_STATE state = fc_rand_state();
+
+  fit->mode = asked;
+  fit->steps = FIELDS_START_MODES;
+  fit->room = 0.0;
+
+  write_world(w, ter, river, !wld.map.server.tinyisles);
+  assign_continent_numbers();
+  count = wld.map.num_continents;
+  room = fc_calloc(count + 1, sizeof(*room));
+  starts = fc_calloc(count + 1, sizeof(*starts));
+  whole_map_iterate(&(wld.map), ptile) {
+    int i = tile_index(ptile);
+
+    label[i] = MAX(-1, tile_continent(ptile) - 1);
+    site[i] = label[i] >= 0
+              && !terrain_has_flag(tile_terrain(ptile), TER_NO_CITIES);
+  } whole_map_iterate_end;
+
+  for (m = asked; initial != nullptr && m < FIELDS_START_MODES; m++) {
+    enum log_level level = log_get_level();
+    float least = 0.0;
+    bool placed;
+    int c;
+
+    /* The common code's notes, and its message when a mode cannot
+     * place everyone, answer this question; they are not news to the
+     * server's operator. */
+    log_set_level(MIN(level, LOG_WARN));
+    placed = create_start_positions(m == asked ? wld.map.server.startpos
+                                    : start_modes[m], initial);
+    log_set_level(level);
+    memset(starts, 0, sizeof(*starts) * (count + 1));
+    memset(from, 0, sizeof(*from) * w->n);
+    map_startpos_iterate(psp) {
+      struct tile *ptile = startpos_tile(psp);
+
+      starts[tile_continent(ptile) - 1]++;
+      from[tile_index(ptile)] = TRUE;
+    } map_startpos_iterate_end;
+    clear_start_positions();
+    fc_rand_set_state(state);
+
+    if (placed
+        && fields_city_sites(&w->grid, label, count, site, from,
+                             city_area, city_map_tiles(radius_sq),
+                             &radius_sq, room)) {
+      least = -1.0;
+      for (c = 0; c < count; c++) {
+        if (starts[c] > 0
+            && (least < 0.0 || (float) room[c] / starts[c] < least)) {
+          least = (float) room[c] / starts[c];
+        }
+      }
+    }
+    log_verbose("FIELDS: with startpos %s the start with least room "
+                "has room for %.1f cities of %d",
+                start_mode_names[m], least, need);
+
+    steps = least >= need ? m - asked : FIELDS_START_MODES;
+    if (fields_fit_better(steps, least, 0, fit->steps, fit->room, 0,
+                          FIELDS_START_SPARE * need, FIELDS_START_MODES)) {
+      fit->mode = m;
+      fit->steps = steps;
+      fit->room = least;
+    }
+    /* No later mode beats the one asked for, nor the first with room to
+     * spare. */
+    if (fit->steps == 0
+        || (fit->steps < FIELDS_START_MODES
+            && fit->room >= FIELDS_START_SPARE * need)) {
+      break;
+    }
+  }
+  free(label);
+  free(site);
+  free(from);
+  free(room);
+  free(starts);
+}
+
+/**********************************************************************//**
   Generate the whole map with the FIELDS generator: terrain and rivers.
   Continents, lakes, resources, huts and start positions are left to
   the common code in map_fractal_generate().
+
+  Up to FIELDS_TRIES worlds are made; the first that passes the
+  rejection rules is kept: every start has room for enough cities in
+  the 'startpos' mode asked for (start_fit()), and enough of the land
+  is start-worthy (starter_shortfall()). Otherwise the best is kept by
+  fields_fit_better(): a later mode with room to spare
+  (FIELDS_START_SPARE) before one that only just fits, then how far
+  along the common code's fallback a mode fits it, then start-worthy
+  land, then room. If that world fits only a later mode, or none,
+  'startpos' is set to the mode that suits it best, so that no player
+  is given a start with no room when another mode has room for all.
 
   Returns FALSE if the world could not be made; the caller then falls
   back to another generator.
@@ -2053,40 +2386,100 @@ static bool choose_terrain(const struct fields_world *w,
 bool make_fields_map(void)
 {
   struct fields_world w;
-  struct terrain **ter;
-  bool ok;
+  struct terrain **ter, **best;
+  struct extra_type **best_river;
+  struct start_fit best_fit = { 0, FIELDS_START_MODES, 0.0 };
+  int best_short = -1, best_land = 0, try;
+  int need = start_cities();
+  /* A scenario's own start positions are kept; none are placed. */
+  bool check_starts = map_startpos_count() == 0;
+  bool ok = TRUE;
 
   world_init(&w);
   ter = fc_malloc(sizeof(*ter) * w.n);
-  ok = make_elevation(&w) && make_temperature(&w);
-  ok = ok && make_polar_ice(&w) && make_moisture(&w) && make_water(&w)
-       && make_coasts(&w) && choose_terrain(&w, ter);
+  best = fc_malloc(sizeof(*best) * w.n);
+  best_river = fc_calloc(w.n, sizeof(*best_river));
+
+  for (try = 0;
+       ok && try < FIELDS_TRIES
+       && (best_short != 0 || best_fit.steps != 0);
+       try++) {
+    int land, starters, shortfall;
+    struct start_fit fit;
+
+    world_clear(&w);
+    ok = make_elevation(&w) && make_temperature(&w);
+    ok = ok && make_polar_ice(&w) && make_moisture(&w) && make_water(&w)
+         && make_coasts(&w) && choose_terrain(&w, ter);
+    if (!ok) {
+      break;
+    }
+
+    shortfall = starter_shortfall(&w, ter, &land, &starters);
+    if (check_starts) {
+      start_fit(&w, ter, w.river, need, &fit);
+    } else {
+      fit.mode = asked_start_mode();
+      fit.steps = 0;
+      fit.room = 0.0;
+    }
+    log_verbose("FIELDS: try %d: %d start-worthy tiles of %d land, "
+                "%d short; startpos %s %s", try + 1, starters, land,
+                shortfall, start_mode_names[fit.mode],
+                fit.steps < FIELDS_START_MODES ? "fits"
+                : "comes closest");
+    if (best_short < 0
+        || fields_fit_better(fit.steps, fit.room, shortfall,
+                             best_fit.steps, best_fit.room, best_short,
+                             FIELDS_START_SPARE * need,
+                             FIELDS_START_MODES)) {
+      struct terrain **swap_ter = best;
+      struct extra_type **swap_river = best_river;
+
+      best = ter;
+      ter = swap_ter;
+      best_river = w.river;
+      w.river = swap_river;
+      best_short = shortfall;
+      best_land = land;
+      best_fit = fit;
+    }
+  }
 
   if (ok) {
-    int land = 0, rivers = 0, i;
+    int rivers = 0;
 
-    whole_map_iterate(&(wld.map), ptile) {
-      i = tile_index(ptile);
-      tile_set_terrain(ptile, ter[i]);
-      if (w.river[i] != nullptr
-          && terrain_has_flag(ter[i], TER_CAN_HAVE_RIVER)) {
-        tile_add_extra(ptile, w.river[i]);
-        rivers++;
-      }
-      if (!w.water[i] && !w.ice[i]) {
-        land++;
-      }
-    } whole_map_iterate_end;
+    if (best_short > 0 || best_fit.steps > 0) {
+      log_verbose("FIELDS: no world passed; keeping the closest.");
+    }
+    if (best_fit.steps == FIELDS_START_MODES) {
+      log_normal(_("No world made has room for %d cities at every start "
+                   "in any start position mode; using startpos %s, "
+                   "where the start with least room has room for "
+                   "%.1f."),
+                 need, start_mode_names[best_fit.mode], best_fit.room);
+    } else if (best_fit.steps > 0) {
+      log_normal(_("No world made has room for %d cities at every start "
+                   "with startpos %s; using %s."),
+                 need, start_mode_names[asked_start_mode()],
+                 start_mode_names[best_fit.mode]);
+    }
+    if (best_fit.mode != asked_start_mode()) {
+      wld.map.server.startpos = start_modes[best_fit.mode];
+    }
+    rivers = write_world(&w, best, best_river, FALSE);
 
     log_verbose("FIELDS: land %d of %d tiles (%.1f%%, landmass %d%%) "
-                "besides polar ice, rivers %d", land, w.n,
-                100.0 * land / w.n, wld.map.server.landpercent,
+                "besides polar ice, rivers %d", best_land, w.n,
+                100.0 * best_land / w.n, wld.map.server.landpercent,
                 rivers);
   } else {
     log_error("FIELDS generator ran out of memory.");
   }
 
   free(ter);
+  free(best);
+  free(best_river);
   world_free(&w);
 
   return ok;
