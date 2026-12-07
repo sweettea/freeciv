@@ -18,6 +18,8 @@ libgenerator_la_SOURCES = \
 	mapgen_topology.h \
 	mapgen_utils.c \
 	mapgen_utils.h \
+	fields_map.c \
+	fields_map.h \
 	fields_math.c \
 	fields_math.h \
 	fracture_map.c \
