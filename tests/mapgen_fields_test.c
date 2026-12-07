@@ -1304,6 +1304,84 @@ static void test_space_rivers(void)
 }
 
 /**********************************************************************//**
+  A work area of the tile and its two neighbours on a row of 'n' tiles.
+**************************************************************************/
+static int row_area(int tile, int *out, void *data)
+{
+  const int *n = data;
+  int len = 0, i;
+
+  for (i = tile - 1; i <= tile + 1; i++) {
+    if (i >= 0 && i < *n) {
+      out[len++] = i;
+    }
+  }
+
+  return len;
+}
+
+/**********************************************************************//**
+  City sites on a row of ten tiles, worked by hand: land 0-6 and 8-9,
+  water at 7, no city on 9. From the lowest tile of the first piece,
+  cities at 0, 3 and 6 (each a step apart from the last one's area); on
+  the second one at 8, whose area reaches tile 7, covered by the city
+  at 6 of the other piece: pieces are filled as if alone. From tile 1
+  outward the first piece holds two: at 1 and at 4, whose area meets
+  that of 6.
+**************************************************************************/
+static void test_city_sites(void)
+{
+  int adj[10 * FIELDS_DIRS], n = 10, sites[2];
+  int label[10] = { 0, 0, 0, 0, 0, 0, 0, -1, 1, 1 };
+  bool site[10] = { TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE,
+                    TRUE, FALSE };
+  bool from[10] = { FALSE };
+  struct fields_grid grid = { 10, adj };
+
+  make_row(adj, 10);
+  CHECK(fields_city_sites(&grid, label, 2, site, from, row_area, 3, &n,
+                          sites));
+  CHECK(sites[0] == 3 && sites[1] == 1);
+
+  from[1] = TRUE;
+  CHECK(fields_city_sites(&grid, label, 2, site, from, row_area, 3, &n,
+                          sites));
+  CHECK(sites[0] == 2 && sites[1] == 1);
+
+  /* No city at 0, from the lowest tile: at 1 and 4; 6's area meets
+   * 4's. */
+  from[1] = FALSE;
+  site[0] = FALSE;
+  CHECK(fields_city_sites(&grid, label, 2, site, from, row_area, 3, &n,
+                          sites));
+  CHECK(sites[0] == 2 && sites[1] == 1);
+}
+
+/**********************************************************************//**
+  Worlds ranked by how they suit their starts, worked by hand: four
+  modes, two cities needed, four to spare.
+**************************************************************************/
+static void test_fit_better(void)
+{
+  /* The mode asked for, fitting only just, beats a later one with
+   * room to spare. */
+  CHECK(fields_fit_better(0, 2.0, 0, 2, 12.0, 0, 4.0, 4));
+  CHECK(!fields_fit_better(2, 12.0, 0, 0, 2.0, 0, 4.0, 4));
+  /* A later mode with room to spare beats an earlier one fitting only
+   * just; between two with room to spare, the earlier wins. */
+  CHECK(fields_fit_better(2, 9.0, 0, 1, 2.0, 0, 4.0, 4));
+  CHECK(!fields_fit_better(1, 2.0, 0, 2, 9.0, 0, 4.0, 4));
+  CHECK(fields_fit_better(1, 4.0, 0, 2, 12.0, 0, 4.0, 4));
+  /* Fitting at all beats not fitting; among those that do not, more
+   * room wins. */
+  CHECK(fields_fit_better(3, 2.0, 0, 4, 1.5, 0, 4.0, 4));
+  CHECK(fields_fit_better(4, 1.5, 0, 4, 1.0, 0, 4.0, 4));
+  /* Then the start-worthy shortfall, then room. */
+  CHECK(fields_fit_better(0, 2.0, 0, 0, 9.0, 5, 4.0, 4));
+  CHECK(fields_fit_better(0, 9.0, 0, 0, 2.0, 0, 4.0, 4));
+}
+
+/**********************************************************************//**
   Run all tests; the exit status says whether any failed.
 **************************************************************************/
 int main(void)
@@ -1336,6 +1414,8 @@ int main(void)
   test_floodplain();
   test_median();
   test_distance();
+  test_city_sites();
+  test_fit_better();
 
   if (failures > 0) {
     fprintf(stderr, "%d check(s) failed\n", failures);

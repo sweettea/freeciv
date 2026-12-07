@@ -1990,3 +1990,150 @@ bool fields_channels(const int *card, int n, const bool *water,
 
   return TRUE;
 }
+
+/**********************************************************************//**
+  How many cities each labelled piece of land holds without any two
+  sharing a tile of their work areas: sites[l] for l in 0 .. count - 1.
+  A city may stand on tiles with site[i] set; area() gives the work
+  area around a tile, at most 'area_max' tiles, which may include tiles
+  of other pieces or water. Each piece is filled alone, as if no other
+  were there, greedily outward from its tiles with from[i] set (or from
+  its lowest tile if none) by steps over the grid within the piece: a
+  packing a player starting there could make, not the most that fit.
+  Returns FALSE if memory ran out.
+**************************************************************************/
+bool fields_city_sites(const struct fields_grid *grid, const int *label,
+                       int count, const bool *site, const bool *from,
+                       fields_area_fn area, int area_max, void *data,
+                       int *sites)
+{
+  int n = grid->n;
+  int *first = calloc(count + 1, sizeof(*first));
+  int *seeds = malloc(sizeof(*seeds) * (n > 0 ? n : 1));
+  int *queue = malloc(sizeof(*queue) * (n > 0 ? n : 1));
+  int *owner = malloc(sizeof(*owner) * (n > 0 ? n : 1));
+  int *tiles = malloc(sizeof(*tiles) * (area_max > 0 ? area_max : 1));
+  bool *seen = calloc(n > 0 ? n : 1, sizeof(*seen));
+  int i, k, d;
+  bool ok = first != nullptr && seeds != nullptr && queue != nullptr
+            && owner != nullptr && tiles != nullptr && seen != nullptr;
+
+  /* The 'from' tiles of each piece, together, in tile order. */
+  for (i = 0; ok && i < n; i++) {
+    owner[i] = -1;
+    if (label[i] >= 0 && from[i]) {
+      first[label[i] + 1]++;
+    }
+  }
+  for (k = 0; ok && k < count; k++) {
+    first[k + 1] += first[k];
+    sites[k] = 0;
+  }
+  for (i = 0; ok && i < n; i++) {
+    if (label[i] >= 0 && from[i]) {
+      seeds[first[label[i]]++] = i;
+    }
+  }
+
+  /* Piece by piece, in the order of their lowest tiles. A tile's owner
+   * is the last piece whose city covered it, so filling the pieces one
+   * after another keeps them apart without clearing anything. */
+  for (i = 0; ok && i < n; i++) {
+    int l = label[i], head = 0, tail = 0;
+
+    if (l < 0 || seen[i]) {
+      continue;
+    }
+    for (k = l > 0 ? first[l - 1] : 0; k < first[l]; k++) {
+      seen[seeds[k]] = TRUE;
+      queue[tail++] = seeds[k];
+    }
+    if (tail == 0) {
+      seen[i] = TRUE;
+      queue[tail++] = i;
+    }
+    while (head < tail) {
+      int t = queue[head++], len, j;
+      bool free_area = site[t];
+
+      for (d = 0; d < FIELDS_DIRS; d++) {
+        int u = grid->adj[t * FIELDS_DIRS + d];
+
+        if (u >= 0 && label[u] == l && !seen[u]) {
+          seen[u] = TRUE;
+          queue[tail++] = u;
+        }
+      }
+      if (!free_area) {
+        continue;
+      }
+      len = area(t, tiles, data);
+      for (j = 0; j < len && free_area; j++) {
+        free_area = owner[tiles[j]] != l;
+      }
+      if (free_area) {
+        sites[l]++;
+        for (j = 0; j < len; j++) {
+          owner[tiles[j]] = l;
+        }
+      }
+    }
+  }
+  free(first);
+  free(seeds);
+  free(queue);
+  free(owner);
+  free(tiles);
+  free(seen);
+
+  return ok;
+}
+
+/**********************************************************************//**
+  The rank of a world by how it suits its start positions, for
+  fields_fit_better(): 0 if the mode asked for fits; 1 if a later mode
+  fits with at least 'spare' room at its least start; 2 if a later mode
+  fits with less; 3 if none fits.
+**************************************************************************/
+static int fit_rank(int steps, float room, float spare, int modes)
+{
+  if (steps == 0) {
+    return 0;
+  }
+  if (steps < modes) {
+    return room >= spare ? 1 : 2;
+  }
+
+  return 3;
+}
+
+/**********************************************************************//**
+  Whether one world suits its start positions better than another, as
+  make_fields_map() keeps the best of its draws. A world is told by the
+  steps from the 'startpos' mode asked for, along the common code's
+  fallback, to the mode used (0 for the mode asked for; 'modes' if no
+  mode fits), the least room at any start in that mode, and its
+  shortfall of start-worthy tiles. The mode asked for fitting beats all;
+  then a later mode with 'spare' room to the least start beats a later
+  mode that fits with less, whichever comes first in the fallback; then
+  fewer steps, a smaller shortfall, more room.
+**************************************************************************/
+bool fields_fit_better(int steps, float room, int shortfall,
+                       int best_steps, float best_room, int best_shortfall,
+                       float spare, int modes)
+{
+  int rank = fit_rank(steps, room, spare, modes);
+  int best_rank = fit_rank(best_steps, best_room, spare, modes);
+
+  if (rank != best_rank) {
+    return rank < best_rank;
+  }
+  if (steps != best_steps) {
+    return steps < best_steps;
+  }
+  if (shortfall != best_shortfall) {
+    return shortfall < best_shortfall;
+  }
+
+  return room > best_room;
+}

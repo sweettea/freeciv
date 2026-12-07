@@ -161,4 +161,16 @@ bool fields_rain_shadow(const float *height, const bool *water,
                         const struct fields_rain_params *params,
                         float *rain);
 
+/* The tiles of a city's work area around 'tile', into out[]; returns
+ * how many. */
+typedef int (*fields_area_fn)(int tile, int *out, void *data);
+bool fields_city_sites(const struct fields_grid *grid, const int *label,
+                       int count, const bool *site, const bool *from,
+                       fields_area_fn area, int area_max, void *data,
+                       int *sites);
+
+bool fields_fit_better(int steps, float room, int shortfall,
+                       int best_steps, float best_room, int best_shortfall,
+                       float spare, int modes);
+
 #endif /* FC__FIELDS_MATH_H */
