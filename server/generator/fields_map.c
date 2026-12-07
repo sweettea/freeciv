@@ -33,6 +33,7 @@
 #include "game.h"
 #include "map.h"
 #include "road.h"
+#include "terrain.h"
 
 /* server/generator */
 #include "fields_math.h"
@@ -139,6 +140,16 @@ static const struct field_shape reach_shape = { 32, 0.5, 0.5 };
 #define FIELDS_VOLCANIC_SHARE 0.08
 #define FIELDS_VOLCANIC_UPLIFT 0.35
 
+/* Of the high ground (the top 'steepness' percent of the land), the
+ * share at the top that is mountains rather than hills. At a little
+ * over a quarter a range is a crest mostly one or two mountains wide
+ * with hills on its flanks and in its passes, which reads as a range,
+ * and the solid mountain where ranges meet is a fifth less than at a
+ * third; at a half the crests are six to ten mountains wide. The share
+ * is the same at every steepness, so steepness 100 is high ground
+ * throughout but still has hills. */
+#define FIELDS_PEAK_SHARE 0.27
+
 /* How far 'wetness' moves rainfall: from 0 to 100 it shifts the ranked
  * rainfall of every tile by this much in all, centred on 50. */
 #define FIELDS_WETNESS_SHIFT 0.5
@@ -216,6 +227,16 @@ static const struct fields_rain_params rain_params = {
 #define FIELDS_SWAMP_RAIN 0.7
 #define FIELDS_SWAMP_DRAINAGE 0.3
 #define FIELDS_LOWLAND 0.35
+
+/* Land whose mean of rainfall and wildness is above this is overgrown
+ * (forest, or jungle in the tropics); tamer or drier land is open. */
+#define FIELDS_FOLIAGE 0.6
+
+/* Open land is grassland on its wetter side and plains on its drier
+ * (choose_terrain()). Soils vary within a tile's country, so the two
+ * meet not along a line but in a band where they mix: each tile's rank
+ * by wetness is moved at random by up to half this either way. */
+#define FIELDS_ECOTONE 0.5
 
 /* Resolution of one white noise draw. */
 #define FIELDS_WHITE_STEPS 65536
@@ -1797,21 +1818,228 @@ static bool make_coasts(struct fields_world *w)
 }
 
 /**********************************************************************//**
-  Make the fields of a FIELDS world. Returns FALSE only if memory runs
-  out.
+  Choose the terrain of a water tile: deeper ocean further below the
+  shore, frozen in the frozen zone if the ruleset has frozen ocean.
+  Lakes start as shallow ocean; regenerate_lakes() makes small ones
+  lake terrain afterwards.
+**************************************************************************/
+static struct terrain *water_terrain(const struct fields_world *w, int i)
+{
+  int depth = w->lake[i] ? 0
+    : (w->sea - w->elev[i]) * TERRAIN_OCEAN_DEPTH_MAXIMUM
+      / MAX(w->sea, 1e-6);
+  struct terrain *ocean = nullptr;
+
+  if (HAS_POLES && w->temp[i] == TT_FROZEN) {
+    ocean = pick_ocean(depth, TRUE);
+  }
+
+  return ocean != nullptr ? ocean : pick_ocean(depth, FALSE);
+}
+
+/**********************************************************************//**
+  Choose the terrain of a land tile from all its fields, through the
+  ruleset's terrain properties alone:
+
+  - polar ice: the most frozen terrain;
+  - the top 'steepness' percent of the land: mountainous terrain, its
+    upper part avoiding green (peaks), the rest preferring it (hills);
+  - frozen: the most frozen terrain;
+  - dry (rainfall under a limit that warmth raises, drainage moves and
+    water from upstream or a valley floor lowers): dry terrain, or
+    cold open terrain in the cold;
+  - wet, badly drained lowland: wet terrain without foliage;
+  - wet and wild: foliage, tropical in the tropics;
+  - otherwise open land: cold; or temperate and green, for which nullptr
+    is returned and choose_terrain() chooses by *wet, the rain beyond
+    the dry limit.
+**************************************************************************/
+static struct terrain *land_terrain(const struct fields_world *w, int i,
+                                    float *wet)
+{
+  float high = wld.map.server.steepness / 100.0;
+  float watered = MAX(CLIP(0.0, w->flow[i] / w->river_flow, 1.0),
+                      CLIP(0.0, w->valley[i]
+                                / (FIELDS_RIVER_SOURCE * w->scale), 1.0));
+  float dry = (FIELDS_DRY * w->warmth[i]
+               + FIELDS_DRAINAGE_DRYING * (w->drain[i] - 0.5))
+              * (1.0 - watered);
+  bool cold = w->temp[i] == TT_COLD;
+  bool tropical = w->temp[i] == TT_TROPICAL;
+
+  *wet = w->rain[i] - dry;
+  if (w->ice[i]) {
+    return pick_terrain(MG_FROZEN, MG_UNUSED, MG_TROPICAL);
+  }
+
+  /* Relief before cold: ranges run on into the frozen zone, unless
+   * 'flatpoles' has flattened them there. */
+  if (w->height[i] > 1.0 - high) {
+    return w->peak[i] > 1.0 - FIELDS_PEAK_SHARE
+      ? pick_terrain(MG_MOUNTAINOUS, MG_UNUSED, MG_GREEN)
+      : pick_terrain(MG_MOUNTAINOUS, MG_GREEN, MG_UNUSED);
+  }
+  if (w->temp[i] == TT_FROZEN) {
+    return pick_terrain(MG_FROZEN, MG_UNUSED, MG_TROPICAL);
+  }
+  if (w->rain[i] < dry) {
+    return cold ? pick_terrain(MG_COLD, MG_UNUSED, MG_WET)
+      : pick_terrain(MG_DRY, tropical ? MG_TROPICAL : MG_TEMPERATE,
+                     MG_COLD);
+  }
+  if (w->rain[i] > FIELDS_SWAMP_RAIN
+      && w->drain[i] < FIELDS_SWAMP_DRAINAGE
+      && w->height[i] < FIELDS_LOWLAND) {
+    return pick_terrain(MG_WET, MG_UNUSED, MG_FOLIAGE);
+  }
+  if ((w->rain[i] + w->wild[i]) / 2.0 > FIELDS_FOLIAGE) {
+    return tropical ? pick_terrain(MG_FOLIAGE, MG_TROPICAL, MG_COLD)
+      : pick_terrain(MG_FOLIAGE, MG_UNUSED, MG_TROPICAL);
+  }
+
+  return cold ? pick_terrain(MG_COLD, MG_UNUSED, MG_WET) : nullptr;
+}
+
+/**********************************************************************//**
+  Order open terrains driest first: the one that feeds less (plains
+  against grassland), then the one that yields more shields, then by
+  terrain index.
+**************************************************************************/
+static int drier_first(const void *a, const void *b)
+{
+  const struct terrain *ta = *(const struct terrain *const *) a;
+  const struct terrain *tb = *(const struct terrain *const *) b;
+
+  if (ta->output[O_FOOD] != tb->output[O_FOOD]) {
+    return ta->output[O_FOOD] - tb->output[O_FOOD];
+  }
+  if (ta->output[O_SHIELD] != tb->output[O_SHIELD]) {
+    return tb->output[O_SHIELD] - ta->output[O_SHIELD];
+  }
+
+  return terrain_index(ta) - terrain_index(tb);
+}
+
+/**********************************************************************//**
+  Choose every tile's terrain into ter[] (land_terrain()).
+
+  Open land, temperate and green, is grassland or plains: no terrain
+  property says which is wetter, so the one that feeds more is taken
+  as the wetter, the one that yields more shields as the drier
+  (drier_first()). The open land is ranked by how much rain it has
+  beyond its dry limit, so a river's water counts, and the open
+  terrains share it by their weight for temperate land, as
+  pick_terrain() would share it by chance, driest first: grassland on
+  the wetter side and along the rivers, plains on the drier side, mixed
+  in a band between (FIELDS_ECOTONE).
+
+  Where a river runs on terrain that cannot have one, the river wins:
+  the water has gathered there and keeps its course, so the tile takes a
+  terrain the ruleset lets a river cross. Returns FALSE only if memory
+  runs out.
+**************************************************************************/
+static bool choose_terrain(const struct fields_world *w,
+                           struct terrain **ter)
+{
+  struct terrain *open[MAX_NUM_TERRAINS];
+  int weight[MAX_NUM_TERRAINS], kinds = 0, i;
+  bool *mask = fc_calloc(w->n, sizeof(*mask));
+  float *wet = fc_malloc(sizeof(*wet) * w->n);
+  bool ok;
+
+  /* What pick_terrain(MG_TEMPERATE, MG_GREEN, MG_MOUNTAINOUS) would
+   * choose among. */
+  terrain_type_iterate(pterrain) {
+    if (!terrain_has_flag(pterrain, TER_NOT_GENERATED)
+        && pterrain->property[MG_MOUNTAINOUS] == 0
+        && pterrain->property[MG_GREEN] > 0
+        && pterrain->property[MG_TEMPERATE] > 0) {
+      open[kinds++] = pterrain;
+    }
+  } terrain_type_iterate_end;
+  qsort(open, kinds, sizeof(*open), drier_first);
+  for (i = 0; i < kinds; i++) {
+    weight[i] = open[i]->property[MG_TEMPERATE];
+  }
+
+  for (i = 0; i < w->n; i++) {
+    ter[i] = w->water[i] ? water_terrain(w, i)
+                         : land_terrain(w, i, &wet[i]);
+    mask[i] = ter[i] == nullptr;
+  }
+  ok = fields_rank(wet, mask, w->n, wet);
+
+  for (i = 0; ok && i < w->n; i++) {
+    if (mask[i]) {
+      float mix = (float) fc_rand(FIELDS_WHITE_STEPS) / FIELDS_WHITE_STEPS;
+      int k = fields_pick_share(CLIP(0.0, wet[i]
+                                          + FIELDS_ECOTONE * (mix - 0.5),
+                                     1.0),
+                                weight, kinds);
+
+      ter[i] = k >= 0 ? open[k]
+                      : pick_terrain(MG_TEMPERATE, MG_GREEN, MG_MOUNTAINOUS);
+    }
+    if (w->river[i] != nullptr
+        && !terrain_has_flag(ter[i], TER_CAN_HAVE_RIVER)) {
+      struct terrain *alt = pick_terrain_by_flag(TER_CAN_HAVE_RIVER);
+
+      if (alt != T_UNKNOWN) {
+        ter[i] = alt;
+      }
+    }
+  }
+  free(mask);
+  free(wet);
+
+  return ok;
+}
+
+/**********************************************************************//**
+  Generate the whole map with the FIELDS generator: terrain and rivers.
+  Continents, lakes, resources, huts and start positions are left to
+  the common code in map_fractal_generate().
+
+  Returns FALSE if the world could not be made; the caller then falls
+  back to another generator.
 **************************************************************************/
 bool make_fields_map(void)
 {
   struct fields_world w;
+  struct terrain **ter;
   bool ok;
 
   world_init(&w);
+  ter = fc_malloc(sizeof(*ter) * w.n);
   ok = make_elevation(&w) && make_temperature(&w);
   ok = ok && make_polar_ice(&w) && make_moisture(&w) && make_water(&w)
-       && make_coasts(&w);
-  if (!ok) {
+       && make_coasts(&w) && choose_terrain(&w, ter);
+
+  if (ok) {
+    int land = 0, rivers = 0, i;
+
+    whole_map_iterate(&(wld.map), ptile) {
+      i = tile_index(ptile);
+      tile_set_terrain(ptile, ter[i]);
+      if (w.river[i] != nullptr
+          && terrain_has_flag(ter[i], TER_CAN_HAVE_RIVER)) {
+        tile_add_extra(ptile, w.river[i]);
+        rivers++;
+      }
+      if (!w.water[i] && !w.ice[i]) {
+        land++;
+      }
+    } whole_map_iterate_end;
+
+    log_verbose("FIELDS: land %d of %d tiles (%.1f%%, landmass %d%%) "
+                "besides polar ice, rivers %d", land, w.n,
+                100.0 * land / w.n, wld.map.server.landpercent,
+                rivers);
+  } else {
     log_error("FIELDS generator ran out of memory.");
   }
+
+  free(ter);
   world_free(&w);
 
   return ok;
