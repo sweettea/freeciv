@@ -343,6 +343,59 @@ static void test_flow(void)
   CHECK(CLOSE(gflow[W * (H / 2) + W / 2], N - 1));
 }
 
+/**********************************************************************//**
+  Lakes on a row worked by hand: water, then heights 0.6, 0.2, 0.1, 0.3,
+  0.7, 0.5. The flood fills tiles 2-4 to 0.6 (a pit of three tiles whose
+  basin is the five tiles 2-6) and tile 6 to 0.7 (a pit of one tile, its
+  own basin).
+**************************************************************************/
+static void test_lakes(void)
+{
+  float height[7] = { 0.0, 0.6, 0.2, 0.1, 0.3, 0.7, 0.5 };
+  bool water[7] = { TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE };
+  int adj[7 * FIELDS_DIRS], down[7], order[7], lake[7], count, i;
+  float filled[7], level[7];
+
+  make_row(adj, 7);
+  CHECK(fields_flow(height, water, adj, 7, filled, down, order, &count));
+  CHECK(count == 6);
+
+  /* Water enough for every pit: both lakes fill and overflow. */
+  CHECK(fields_lakes(height, filled, down, order, count, 7, 0.05, 1.0,
+                     lake) == 4);
+  CHECK(lake[0] == 0 && lake[1] == 0 && lake[5] == 0);
+  CHECK(lake[2] == FIELDS_LAKE_OPEN && lake[3] == FIELDS_LAKE_OPEN
+        && lake[4] == FIELDS_LAKE_OPEN && lake[6] == FIELDS_LAKE_OPEN);
+
+  /* Open lakes stand at their spill: 0.6 between tiles 1 and 5, 0.7
+   * against the map's edge. */
+  CHECK(fields_lake_levels(adj, 7, lake, height, filled, level));
+  CHECK(CLOSE(level[2], 0.6) && CLOSE(level[3], 0.6)
+        && CLOSE(level[6], 0.7));
+
+  /* Half its basin: the big pit keeps two tiles (2.5 of room), its
+   * deepest, and is closed; the small one has half a tile, none. */
+  CHECK(fields_lakes(height, filled, down, order, count, 7, 0.05, 0.5,
+                     lake) == 2);
+  CHECK(lake[3] == FIELDS_LAKE_CLOSED && lake[2] == FIELDS_LAKE_CLOSED);
+  CHECK(lake[4] == 0 && lake[6] == 0);
+
+  /* The closed lake stands at its highest tile (0.2), not at the pit's
+   * spill (0.6); other tiles are left alone. */
+  for (i = 0; i < 7; i++) {
+    level[i] = 9.0;
+  }
+  CHECK(fields_lake_levels(adj, 7, lake, height, filled, level));
+  CHECK(CLOSE(level[2], 0.2) && CLOSE(level[3], 0.2));
+  CHECK(CLOSE(level[4], 9.0) && CLOSE(level[1], 9.0));
+
+  /* Deeper than 0.35 only: tiles 2 (0.4) and 3 (0.5). */
+  CHECK(fields_lakes(height, filled, down, order, count, 7, 0.35, 1.0,
+                     lake) == 2);
+  CHECK(lake[2] == FIELDS_LAKE_OPEN && lake[3] == FIELDS_LAKE_OPEN
+        && lake[4] == 0);
+}
+
 /* A 2x2 grid: tile 0 at the north-west, 1 east of it, 2 south of it,
  * 3 at the south-east, with cardinal slots north 1, west 3, east 4,
  * south 6. */
@@ -472,6 +525,7 @@ int main(void)
   test_ridges();
   test_flow();
   test_flow_flat();
+  test_lakes();
   test_wander();
   test_median();
   test_distance();

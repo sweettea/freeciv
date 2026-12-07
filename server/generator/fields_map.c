@@ -112,8 +112,51 @@ static const struct field_shape reach_shape = { 32, 0.5, 0.5 };
 #define FIELDS_VOLCANIC_SHARE 0.08
 #define FIELDS_VOLCANIC_UPLIFT 0.35
 
+/* How far 'wetness' moves rainfall: from 0 to 100 it shifts the ranked
+ * rainfall of every tile by this much in all, centred on 50. */
+#define FIELDS_WETNESS_SHIFT 0.5
+
 /* Resolution of one white noise draw. */
 #define FIELDS_WHITE_STEPS 65536
+
+/* A river begins where the rain of FIELDS_RIVER_SOURCE tiles has
+ * gathered, at FIELDS_MEAN_RAIN a tile (the mean of rainfall ranked over
+ * the land, before 'wetness' shifts it): on a large map, enough for
+ * rivers to reach most lowland without filling every valley. A river is
+ * a line a tile wide, so the share of the land it takes is its length
+ * per tile of land, and that falls with the catchment in tiles (about
+ * as its inverse square root) whatever the size of the features. A
+ * catchment that shrank with the features' area would leave a small
+ * map's land crowded with rivers (one in eight tiles at 80x50); one that
+ * did not shrink would leave its smaller valleys dry. It shrinks with
+ * the feature scale itself, the length of a valley: a smaller map's
+ * valleys each still gather a river, and its share of river land is
+ * larger by about the inverse square root of the scale. */
+#define FIELDS_RIVER_SOURCE 20
+#define FIELDS_MEAN_RAIN 0.5
+
+/* A pit filled deeper than this (in land height, 0..1) holds a lake. */
+#define FIELDS_LAKE_DEPTH 0.03
+
+/* A lake loses to the air what its basin gathers once it covers this
+ * share of the basin: a pit larger than that holds a lake without an
+ * outlet, no larger. On Earth's land (rain about 0.8 m a year, of which
+ * about 0.3 m runs off; open water evaporates about 1.2 m) the balance
+ * is 0.3 / (1.2 - 0.8 + 0.3), about 0.4 of the basin. The land's rain
+ * comes from the sea, so a world with more sea than Earth's
+ * (FIELDS_EARTH_SEA) gives its land more and one with less gives less,
+ * in proportion to sea over land; 'wetness' moves it with the rain.
+ * So at landmass 85 lakes take at most a thirtieth of their basins, and
+ * the sea can always make room for them (see make_elevation()). */
+#define FIELDS_LAKE_BASIN 0.4
+#define FIELDS_EARTH_SEA 0.71
+
+/* The sea is moved at most this many times to leave 'landmass' percent
+ * of the map as land once lakes have drowned their pits, stopping when
+ * it is within FIELDS_SHORE_TOLERANCE of the map (a fifth of a point of
+ * 'landmass'). */
+#define FIELDS_SHORE_STEPS 8
+#define FIELDS_SHORE_TOLERANCE 0.002
 
 /* The world being built, as plain arrays indexed by tile index. */
 struct fields_world {
@@ -133,6 +176,11 @@ struct fields_world {
                           * over the tile's neighbourhood, ranked */
   float *raw;            /* The same before ranking: relief and height
                           * above the shore as they are made */
+  int *lake;             /* Lake tiles, by fields_lakes(); water */
+  float *filled;         /* Height with pits filled to their spill */
+  int *down;             /* Where the tile's water goes, or -1 */
+  int *order;            /* Land reached by the flood, sea-most first */
+  int reached;           /* Length of order[] */
   float *work;           /* Scratch */
   float *white;          /* White noise for the deepest field */
   int max_octaves;
@@ -189,6 +237,10 @@ static void world_init(struct fields_world *w)
 
   w->adj = fc_malloc(sizeof(*w->adj) * w->n * FIELDS_DIRS);
   w->card = fc_malloc(sizeof(*w->card) * w->n * FIELDS_DIRS);
+  w->lake = fc_calloc(w->n, sizeof(*w->lake));
+  w->filled = fc_malloc(sizeof(*w->filled) * w->n);
+  w->down = fc_malloc(sizeof(*w->down) * w->n);
+  w->order = fc_malloc(sizeof(*w->order) * w->n);
   w->elev = fc_malloc(sizeof(*w->elev) * w->n);
   w->water = fc_malloc(sizeof(*w->water) * w->n);
   w->height = fc_malloc(sizeof(*w->height) * w->n);
@@ -249,6 +301,10 @@ static void world_free(struct fields_world *w)
   free(w->px);
   free(w->py);
   free(w->card);
+  free(w->lake);
+  free(w->filled);
+  free(w->down);
+  free(w->order);
   free(w->elev);
   free(w->water);
   free(w->height);
@@ -282,6 +338,14 @@ static bool set_shore(struct fields_world *w, const float *relief,
 }
 
 /**********************************************************************//**
+  How far 'wetness' moves every tile's rainfall (FIELDS_WETNESS_SHIFT).
+**************************************************************************/
+static float wetness_shift(void)
+{
+  return (wld.map.server.wetness - 50) / 100.0 * FIELDS_WETNESS_SHIFT;
+}
+
+/**********************************************************************//**
   How much the land at a tile is flattened toward a pole, 'flat' at
   the pole: from nothing at colatitude 'start' (times 1 + 'reach', a
   standard normal field scaled by FIELDS_POLE_REACH) down to 1 - flat
@@ -305,7 +369,8 @@ static float pole_factor(const struct tile *ptile, float reach, float flat,
 
 /**********************************************************************//**
   Make the elevation field and set the sea level so that 'landmass'
-  percent of the map is land; then raise the land's ranges.
+  percent of the map is land once lakes have drowned the pits; then
+  raise the land's ranges.
 
   The landmass noise, with the continent field on larger maps, is
   ranked and lifted where the volcanism field is hottest,
@@ -322,6 +387,14 @@ static float pole_factor(const struct tile *ptile, float reach, float flat,
   (fields_ridges()) whose crests the crest field raises and lowers, and
   the volcanic hot spots, whichever is higher. It is ranked over the
   land, so that a share of the land is a threshold on it.
+
+  Ranges ring basins, and their deep pits hold lakes, each no larger
+  than its basin's water keeps (fields_lakes(), FIELDS_LAKE_BASIN); the
+  lakes are decided here and stay water from now on. They take land, so
+  the sea is moved by the land missing and the lakes made again, a few
+  times: the ranking of elevation makes each move exact in tiles, and
+  as lakes take at most a share of the land that drains into them, each
+  move leaves less missing than the one before.
 **************************************************************************/
 static bool make_elevation(struct fields_world *w)
 {
@@ -372,7 +445,15 @@ static bool make_elevation(struct fields_world *w)
        && fields_rank(w->height, nullptr, w->n, w->height);
 
   if (ok) {
+    int target = wld.map.server.landpercent * w->n / 100;
     float land_share = CLIP(0.01, wld.map.server.landpercent / 100.0, 1.0);
+    float share = FIELDS_LAKE_BASIN
+                  * MAX(0.0, FIELDS_MEAN_RAIN + wetness_shift())
+                  / FIELDS_MEAN_RAIN
+                  * ((1.0 - land_share) / land_share)
+                  / (FIELDS_EARTH_SEA / (1.0 - FIELDS_EARTH_SEA));
+    float best_sea = 0.0;
+    int step, best = -1;
 
     /* The relief, into heat[]. */
     fields_ridges(w->work, w->n, FIELDS_RIDGE_WIDTH, w->work);
@@ -393,8 +474,55 @@ static bool make_elevation(struct fields_world *w)
                              2.5 * ICE_BASE_LEVEL);
     } whole_map_iterate_end;
 
+    /* Each step moves the sea by the land missing; the best level seen
+     * is kept, so a world whose pits outgrow every move still keeps the
+     * nearest. */
     w->sea = 1.0 - land_share;
-    ok = set_shore(w, heat, land);
+    for (step = 0; ok; step++) {
+      int lakes, dry = 0, missing;
+
+      ok = set_shore(w, heat, land)
+           && fields_flow(w->height, w->water, w->card, w->n, w->filled,
+                          w->down, w->order, &w->reached);
+      lakes = ok ? fields_lakes(w->height, w->filled, w->down, w->order,
+                                w->reached, w->n, FIELDS_LAKE_DEPTH, share,
+                                w->lake) : -1;
+      ok = lakes >= 0;
+      for (i = 0; i < w->n; i++) {
+        dry += land[i];
+      }
+      missing = target - (dry - lakes);
+      if (best < 0 || abs(missing) < best) {
+        best = abs(missing);
+        best_sea = w->sea;
+      }
+      if (!ok || abs(missing) <= FIELDS_SHORE_TOLERANCE * w->n) {
+        break;
+      }
+      if (step == FIELDS_SHORE_STEPS - 1) {
+        /* Not met: go back to the nearest. */
+        w->sea = best_sea;
+        ok = set_shore(w, heat, land)
+             && fields_flow(w->height, w->water, w->card, w->n, w->filled,
+                            w->down, w->order, &w->reached)
+             && fields_lakes(w->height, w->filled, w->down, w->order,
+                             w->reached, w->n, FIELDS_LAKE_DEPTH, share,
+                             w->lake) >= 0;
+        break;
+      }
+      w->sea = CLIP(0.0, w->sea - (float) missing / w->n, 1.0);
+    }
+    log_verbose("FIELDS: sea moved %d times; lakes take at most %.3f of "
+                "a basin; land %d tiles from landmass", step, share, best);
+
+    /* A lake's surface is its level (fields_lake_levels()). */
+    ok = ok && fields_lake_levels(w->card, w->n, w->lake, w->height,
+                                  w->filled, w->height);
+    for (i = 0; ok && i < w->n; i++) {
+      if (w->lake[i]) {
+        w->water[i] = TRUE;
+      }
+    }
   }
   free(heat);
   free(reach);

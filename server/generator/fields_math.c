@@ -679,3 +679,173 @@ void fields_accumulate(const int *down, const int *order, int count,
     }
   }
 }
+
+struct pit_tile {
+  int pit;
+  float height;
+  int index;
+};
+
+/**********************************************************************//**
+  Order by pit, then lowest first, then by index.
+**************************************************************************/
+static int pit_tile_cmp(const void *a, const void *b)
+{
+  const struct pit_tile *pa = a, *pb = b;
+
+  if (pa->pit != pb->pit) {
+    return pa->pit - pb->pit;
+  }
+  if (pa->height != pb->height) {
+    return pa->height < pb->height ? -1 : 1;
+  }
+
+  return pa->index - pb->index;
+}
+
+/**********************************************************************//**
+  Lakes in the pits of a flow routing (fields_flow()), each no larger
+  than its basin's water can keep.
+
+  A pit is the land filled above its own height, joined through down[];
+  its basin is every tile that drains into it. Tiles of a pit filled
+  more than 'depth' can hold its lake. A lake loses to the air as much
+  water as its basin gathers when it covers 'share' of the basin: a
+  pit that holds no more than that fills to its spill and overflows
+  (lake[i] = FIELDS_LAKE_OPEN); a larger one holds a lake on that many
+  of its deepest tiles, and no water leaves it (FIELDS_LAKE_CLOSED).
+  Every other tile gets 0. So lakes never cover more than 'share' of
+  the land that drains into them.
+
+  Returns the number of lake tiles, or -1 if memory runs out.
+**************************************************************************/
+int fields_lakes(const float *height, const float *filled, const int *down,
+                 const int *order, int count, int n, float depth,
+                 float share, int *lake)
+{
+  float *area = malloc(sizeof(*area) * (n > 0 ? n : 1));
+  int *pit = malloc(sizeof(*pit) * (n > 0 ? n : 1));
+  struct pit_tile *cand = malloc(sizeof(*cand) * (count > 0 ? count : 1));
+  int i, k, m = 0, lakes = 0;
+
+  if (area == nullptr || pit == nullptr || cand == nullptr) {
+    free(area);
+    free(pit);
+    free(cand);
+    return -1;
+  }
+
+  for (i = 0; i < n; i++) {
+    area[i] = 0.0;
+    pit[i] = -1;
+    lake[i] = 0;
+  }
+  for (k = 0; k < count; k++) {
+    area[order[k]] = 1.0;
+  }
+  for (k = count - 1; k >= 0; k--) {
+    if (down[order[k]] >= 0) {
+      area[down[order[k]]] += area[order[k]];
+    }
+  }
+
+  /* Sea-most first: the first tile of a pit reached names it, and the
+   * pit's whole basin drains through that tile. */
+  for (k = 0; k < count; k++) {
+    int d;
+
+    i = order[k];
+    d = down[i];
+    if (filled[i] > height[i]) {
+      pit[i] = (d >= 0 && pit[d] >= 0) ? pit[d] : i;
+      if (filled[i] - height[i] > depth) {
+        cand[m].pit = pit[i];
+        cand[m].height = height[i];
+        cand[m].index = i;
+        m++;
+      }
+    }
+  }
+  qsort(cand, m, sizeof(*cand), pit_tile_cmp);
+
+  for (k = 0; k < m; ) {
+    int end = k, room, kind, j;
+
+    while (end < m && cand[end].pit == cand[k].pit) {
+      end++;
+    }
+    room = (int) (share * area[cand[k].pit]);
+    kind = end - k <= room ? FIELDS_LAKE_OPEN : FIELDS_LAKE_CLOSED;
+    for (j = k; j < end && j - k < room; j++) {
+      lake[cand[j].index] = kind;
+      lakes++;
+    }
+    k = end;
+  }
+
+  free(area);
+  free(pit);
+  free(cand);
+
+  return lakes;
+}
+
+/**********************************************************************//**
+  The surface of each lake tile from fields_lakes(), into level[] (other
+  tiles are left alone). An open lake fills its pit to the spill, so its
+  surface is filled[i]. A closed lake covers only its pit's deepest
+  tiles, so its surface is the height of its highest tile: the greatest
+  height[] over the closed lake tiles joined to it through 'card'. Its
+  pit's spill level is higher, and land draining into the lake would be
+  measured from a level the water never reaches. Returns FALSE only if
+  memory runs out.
+**************************************************************************/
+bool fields_lake_levels(const int *card, int n, const int *lake,
+                        const float *height, const float *filled,
+                        float *level)
+{
+  int *queue = malloc(sizeof(*queue) * (n > 0 ? n : 1));
+  bool *seen = calloc(n > 0 ? n : 1, sizeof(*seen));
+  int i;
+
+  if (queue == nullptr || seen == nullptr) {
+    free(queue);
+    free(seen);
+    return FALSE;
+  }
+
+  for (i = 0; i < n; i++) {
+    int head = 0, tail = 0, k;
+    float top;
+
+    if (lake[i] == FIELDS_LAKE_OPEN) {
+      level[i] = filled[i];
+    }
+    if (lake[i] != FIELDS_LAKE_CLOSED || seen[i]) {
+      continue;
+    }
+    seen[i] = TRUE;
+    queue[tail++] = i;
+    top = height[i];
+    while (head < tail) {
+      int t = queue[head++], d;
+
+      top = height[t] > top ? height[t] : top;
+      for (d = 0; d < FIELDS_DIRS; d++) {
+        int j = card[t * FIELDS_DIRS + d];
+
+        if (j >= 0 && !seen[j] && lake[j] == FIELDS_LAKE_CLOSED) {
+          seen[j] = TRUE;
+          queue[tail++] = j;
+        }
+      }
+    }
+    for (k = 0; k < tail; k++) {
+      level[queue[k]] = top;
+    }
+  }
+  free(queue);
+  free(seen);
+
+  return TRUE;
+}

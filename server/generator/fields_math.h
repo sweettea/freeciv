@@ -69,5 +69,15 @@ bool fields_wander(const float *filled, const int *card, const int *order,
                    int count, int n, const float *dither, int *down);
 void fields_accumulate(const int *down, const int *order, int count,
                        const float *rain, int n, float *flow);
+/* Kinds of lake tile from fields_lakes(). */
+#define FIELDS_LAKE_OPEN 1      /* Filled to its spill; water flows on */
+#define FIELDS_LAKE_CLOSED 2    /* Smaller than its pit; water stays */
+
+int fields_lakes(const float *height, const float *filled, const int *down,
+                 const int *order, int count, int n, float depth,
+                 float share, int *lake);
+bool fields_lake_levels(const int *card, int n, const int *lake,
+                        const float *height, const float *filled,
+                        float *level);
 
 #endif /* FC__FIELDS_MATH_H */
