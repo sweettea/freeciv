@@ -34,6 +34,8 @@
 /* server/generator */
 #include "fields_math.h"
 #include "mapgen_topology.h"
+#include "mapgen_utils.h"
+#include "temperature_map.h"
 
 #include "fields_map.h"
 
@@ -75,6 +77,9 @@ static const struct field_shape elevation_shape = { 16, 0.55, 0.5 };
 static const struct field_shape continent_shape = { 128, 0.5, 0.5 };
 #define FIELDS_CONTINENT_WEIGHT 1.0
 
+/* Temperature noise: broad, gentle departures from the latitude rule. */
+static const struct field_shape temperature_shape = { 32, 0.5, 0.5 };
+
 /* Volcanism: small, scattered hot spots. */
 static const struct field_shape volcanism_shape = { 4, 0.7, 0.5 };
 
@@ -89,6 +94,13 @@ static const struct field_shape ridge_shape = { 32, 0.4, 0.3 };
 #define FIELDS_RIDGE_WIDTH 0.4
 static const struct field_shape crest_shape = { 16, 0.5, 0.5 };
 #define FIELDS_CREST_FLOOR 0.3
+
+/* With 'separatepoles' the polar ice keeps a strait of open sea from
+ * all other land, from one tile to FIELDS_POLE_STRAIT wide, its width
+ * varying along the coast with a field of features this size: the sea
+ * between follows the land's own coasts. */
+#define FIELDS_POLE_STRAIT 3
+static const struct field_shape strait_shape = { 8, 0.5, 0.5 };
 
 /* How far 'flatpoles' reaches from the pole varies along the parallel
  * by this share of its reach per standard deviation of a field of
@@ -116,8 +128,39 @@ static const struct field_shape reach_shape = { 32, 0.5, 0.5 };
  * rainfall of every tile by this much in all, centred on 50. */
 #define FIELDS_WETNESS_SHIFT 0.5
 
+/* Dry country (desert, or tundra in the cold) is where the rain falls
+ * short of what the land's warmth evaporates. Warmth is 0 on the cold
+ * line and 1 on the tropical line, both of which the 'temperature'
+ * setting moves (see make_temperature()), and at most FIELDS_HEAT_MAX
+ * beyond it: so a hot world is a dry one, a cold one has little desert,
+ * and the hottest land evaporates twice what the tropical line does.
+ * Land is dry where rainfall (ranked over the land, 0..1, shifted by
+ * 'wetness') is below FIELDS_DRY times its warmth. Drainage moves the
+ * limit: well drained land dries out sooner, by FIELDS_DRAINAGE_DRYING
+ * from the worst to the best drained. Water gathered from upstream
+ * waters the ground too: the limit falls in proportion to the flow
+ * through the tile, to nothing where a river's worth has gathered, so
+ * drainage lines from wetter country cut into a desert and break it.
+ * So does the floor of a valley cut by the water of a river's catchment
+ * of land, though no river runs in it today: its floor keeps water from
+ * the climates that cut it (wells, oases), so a valley that crosses dry
+ * country is not desert; a valley draining less land is watered in
+ * proportion. Only country far from every valley is a desert's core. */
+#define FIELDS_DRY 0.2
+#define FIELDS_HEAT_MAX 2.0
+#define FIELDS_DRAINAGE_DRYING 0.2
+
 /* Resolution of one white noise draw. */
 #define FIELDS_WHITE_STEPS 65536
+
+/* Largest departure of temperature from the latitude rule, as a share
+ * of MAX_COLATITUDE per standard deviation of the noise. */
+#define FIELDS_TEMPERATURE_NOISE 0.04
+
+/* How much colder the highest land is than the shore, as a share of its
+ * colatitude: enough that the high ranges of temperate latitudes carry
+ * cold country, not so much that tropical ranges freeze. */
+#define FIELDS_LAPSE 0.3
 
 /* A river begins where the rain of FIELDS_RIVER_SOURCE tiles has
  * gathered, at FIELDS_MEAN_RAIN a tile (the mean of rainfall ranked over
@@ -176,6 +219,9 @@ struct fields_world {
                           * over the tile's neighbourhood, ranked */
   float *raw;            /* The same before ranking: relief and height
                           * above the shore as they are made */
+  temperature_type *temp; /* Temperature class */
+  float *warmth;         /* 0 on the cold line, 1 on the tropical line */
+  bool *ice;             /* Frozen sea made polar land */
   int *lake;             /* Lake tiles, by fields_lakes(); water */
   float *filled;         /* Height with pits filled to their spill */
   int *down;             /* Where the tile's water goes, or -1 */
@@ -237,6 +283,7 @@ static void world_init(struct fields_world *w)
 
   w->adj = fc_malloc(sizeof(*w->adj) * w->n * FIELDS_DIRS);
   w->card = fc_malloc(sizeof(*w->card) * w->n * FIELDS_DIRS);
+  w->ice = fc_calloc(w->n, sizeof(*w->ice));
   w->lake = fc_calloc(w->n, sizeof(*w->lake));
   w->filled = fc_malloc(sizeof(*w->filled) * w->n);
   w->down = fc_malloc(sizeof(*w->down) * w->n);
@@ -245,6 +292,8 @@ static void world_init(struct fields_world *w)
   w->water = fc_malloc(sizeof(*w->water) * w->n);
   w->height = fc_malloc(sizeof(*w->height) * w->n);
   w->raw = fc_malloc(sizeof(*w->raw) * w->n);
+  w->temp = fc_malloc(sizeof(*w->temp) * w->n);
+  w->warmth = fc_malloc(sizeof(*w->warmth) * w->n);
   w->work = fc_malloc(sizeof(*w->work) * w->n);
 
   whole_map_iterate(&(wld.map), ptile) {
@@ -301,6 +350,7 @@ static void world_free(struct fields_world *w)
   free(w->px);
   free(w->py);
   free(w->card);
+  free(w->ice);
   free(w->lake);
   free(w->filled);
   free(w->down);
@@ -309,6 +359,8 @@ static void world_free(struct fields_world *w)
   free(w->water);
   free(w->height);
   free(w->raw);
+  free(w->temp);
+  free(w->warmth);
   free(w->work);
   free(w->white);
 }
@@ -532,6 +584,124 @@ static bool make_elevation(struct fields_world *w)
 }
 
 /**********************************************************************//**
+  Make the temperature field: colatitude (which already knows
+  'northlatitude', 'southlatitude' and the topology), cooled with
+  height above the shore, plus broad noise. The latitudes decide how
+  much of the world lies in each climate and the 'temperature' setting
+  where the lines between climates fall; height and weather should only
+  move those lines about, not widen the frozen zone. So when the map
+  spans a wide enough range of colatitude the result is spread evenly
+  back over that range, the same share of tiles at each colatitude as
+  latitude alone gives. It is then classified into zones by the game's
+  levels for the 'temperature' setting (mapgen_topology.h), and the
+  warmth of each tile (see FIELDS_DRY) taken from the same levels.
+**************************************************************************/
+static bool make_temperature(struct fields_world *w)
+{
+  float *t = w->work;
+  int i;
+
+  if (!make_field(w, &temperature_shape, t)) {
+    return FALSE;
+  }
+
+  whole_map_iterate(&(wld.map), ptile) {
+    i = tile_index(ptile);
+    t[i] = map_colatitude(ptile) * (1.0 - FIELDS_LAPSE * w->height[i])
+           + FIELDS_TEMPERATURE_NOISE * MAX_COLATITUDE * t[i];
+  } whole_map_iterate_end;
+
+  if (REAL_COLATITUDE_RANGE(wld.map) >= MAX_COLATITUDE * 2 / 5) {
+    if (!fields_rank(t, nullptr, w->n, t)) {
+      return FALSE;
+    }
+    for (i = 0; i < w->n; i++) {
+      t[i] = MIN_REAL_COLATITUDE(wld.map)
+             + t[i] * REAL_COLATITUDE_RANGE(wld.map);
+    }
+  }
+
+  for (i = 0; i < w->n; i++) {
+    w->warmth[i] = CLIP(0.0, (float) (t[i] - COLD_LEVEL)
+                             / MAX(1, TROPICAL_LEVEL - COLD_LEVEL),
+                        FIELDS_HEAT_MAX);
+    if (t[i] >= TROPICAL_LEVEL) {
+      w->temp[i] = TT_TROPICAL;
+    } else if (t[i] >= COLD_LEVEL) {
+      w->temp[i] = TT_TEMPERATE;
+    } else if (t[i] >= 2 * ICE_BASE_LEVEL) {
+      w->temp[i] = TT_COLD;
+    } else {
+      w->temp[i] = TT_FROZEN;
+    }
+  }
+
+  return TRUE;
+}
+
+/**********************************************************************//**
+  Where the ruleset has no frozen ocean, frozen sea becomes polar land.
+  'separatepoles' asks that the poles be separate continents, so then
+  the ice keeps a strait of open sea from all land, frozen or not, one
+  to FIELDS_POLE_STRAIT tiles wide as a smooth field varies it along
+  the coast: a continent reaching into the cold keeps its own glacier,
+  that glacier does not join it to the polar ice, and the sea between
+  follows the continent's coast. Without it, the ice may reach any
+  coast. It is decided before the rivers, so that a river running to
+  the pole crosses the ice to open water. Returns FALSE only if memory
+  runs out.
+**************************************************************************/
+static bool make_polar_ice(struct fields_world *w)
+{
+  bool sep = wld.map.server.separatepoles;
+  int *dist = nullptr;
+  int i;
+
+  if (!HAS_POLES || pick_ocean(0, TRUE) != nullptr) {
+    return TRUE;
+  }
+
+  if (sep) {
+    bool *land = fc_malloc(sizeof(*land) * w->n);
+    bool ok;
+
+    dist = fc_malloc(sizeof(*dist) * w->n);
+    for (i = 0; i < w->n; i++) {
+      land[i] = !w->water[i];
+    }
+    ok = fields_distance(&w->grid, land, FIELDS_POLE_STRAIT, dist)
+         && make_field(w, &strait_shape, w->work)
+         && fields_rank(w->work, nullptr, w->n, w->work);
+    free(land);
+    if (!ok) {
+      free(dist);
+      return FALSE;
+    }
+  }
+
+  for (i = 0; i < w->n; i++) {
+    w->ice[i] = w->water[i] && !w->lake[i] && w->temp[i] == TT_FROZEN;
+    if (w->ice[i] && sep) {
+      int strait = 1 + MIN(FIELDS_POLE_STRAIT - 1,
+                           (int) (w->work[i] * FIELDS_POLE_STRAIT));
+
+      w->ice[i] = dist[i] > strait;
+    }
+  }
+  free(dist);
+
+  for (i = 0; i < w->n; i++) {
+    if (w->ice[i]) {
+      w->water[i] = FALSE;
+      w->height[i] = 0.0;
+      w->raw[i] = 0.0;
+    }
+  }
+
+  return TRUE;
+}
+
+/**********************************************************************//**
   Make the fields of a FIELDS world. Returns FALSE only if memory runs
   out.
 **************************************************************************/
@@ -541,7 +711,8 @@ bool make_fields_map(void)
   bool ok;
 
   world_init(&w);
-  ok = make_elevation(&w);
+  ok = make_elevation(&w) && make_temperature(&w);
+  ok = ok && make_polar_ice(&w);
   if (!ok) {
     log_error("FIELDS generator ran out of memory.");
   }
