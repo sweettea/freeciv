@@ -451,3 +451,231 @@ bool fields_distance(const struct fields_grid *grid, const bool *from,
 
   return TRUE;
 }
+
+struct heap_item {
+  float value;
+  int seq;            /* Order of pushing, for ties */
+  int index;
+};
+
+/**********************************************************************//**
+  Heap order: lower value first, then first pushed, so that among equal
+  values (a flat, or a filled pit) the tiles nearest where the flood
+  came in are reached first, and the result does not depend on the
+  platform's sort.
+**************************************************************************/
+static bool heap_before(const struct heap_item *a,
+                        const struct heap_item *b)
+{
+  return a->value < b->value
+         || (a->value == b->value && a->seq < b->seq);
+}
+
+/**********************************************************************//**
+  Push onto a binary min-heap of 'size' items.
+**************************************************************************/
+static void heap_push(struct heap_item *heap, int *size,
+                      struct heap_item item)
+{
+  int k = (*size)++;
+
+  while (k > 0 && heap_before(&item, &heap[(k - 1) / 2])) {
+    heap[k] = heap[(k - 1) / 2];
+    k = (k - 1) / 2;
+  }
+  heap[k] = item;
+}
+
+/**********************************************************************//**
+  Pop the least item from a non-empty binary min-heap.
+**************************************************************************/
+static struct heap_item heap_pop(struct heap_item *heap, int *size)
+{
+  struct heap_item top = heap[0], last = heap[--(*size)];
+  int k = 0;
+
+  for (;;) {
+    int child = 2 * k + 1;
+
+    if (child >= *size) {
+      break;
+    }
+    if (child + 1 < *size && heap_before(&heap[child + 1], &heap[child])) {
+      child++;
+    }
+    if (!heap_before(&heap[child], &last)) {
+      break;
+    }
+    heap[k] = heap[child];
+    k = child;
+  }
+  heap[k] = last;
+
+  return top;
+}
+
+/**********************************************************************//**
+  Route water downhill to the sea over the neighbour table 'card' (the
+  steps a river may take).
+
+  This is a priority flood: starting from all water tiles, land is
+  reached lowest first (on a flat, nearest first), so every land tile
+  is reached from a neighbour
+  no higher than its own filled level. That neighbour is down[i], the
+  way its water leaves; following down[] from any reached land tile
+  ends at water without a loop, because down[i] was always reached
+  before i. A pit is filled to its spill level: filled[i] is height[i]
+  raised to that level, and filled[i] - height[i] is the depth a lake
+  there would have.
+
+  order[0 .. *count - 1] lists the reached land tiles in the order they
+  were reached, sea-most first. Land with no path to water (or a map
+  with no water) is not reached: down[] is -1 there and it is not in
+  order[]. Returns FALSE only if memory runs out.
+**************************************************************************/
+bool fields_flow(const float *height, const bool *water, const int *card,
+                 int n, float *filled, int *down, int *order, int *count)
+{
+  struct heap_item *heap = malloc(sizeof(*heap) * (n > 0 ? n : 1));
+  bool *reached = calloc(n > 0 ? n : 1, sizeof(*reached));
+  int size = 0, seq = 0, i;
+
+  if (heap == nullptr || reached == nullptr) {
+    free(heap);
+    free(reached);
+    return FALSE;
+  }
+
+  *count = 0;
+  for (i = 0; i < n; i++) {
+    filled[i] = height[i];
+    down[i] = -1;
+    if (water[i]) {
+      struct heap_item item = { height[i], seq++, i };
+
+      reached[i] = TRUE;
+      heap_push(heap, &size, item);
+    }
+  }
+
+  while (size > 0) {
+    struct heap_item item = heap_pop(heap, &size);
+    int d;
+
+    if (!water[item.index]) {
+      order[(*count)++] = item.index;
+    }
+    for (d = 0; d < FIELDS_DIRS; d++) {
+      int j = card[item.index * FIELDS_DIRS + d];
+      struct heap_item next;
+
+      if (j < 0 || reached[j]) {
+        continue;
+      }
+      reached[j] = TRUE;
+      filled[j] = height[j] > item.value ? height[j] : item.value;
+      down[j] = item.index;
+      next.value = filled[j];
+      next.seq = seq++;
+      next.index = j;
+      heap_push(heap, &size, next);
+    }
+  }
+  free(heap);
+  free(reached);
+
+  return TRUE;
+}
+
+/**********************************************************************//**
+  Let water take its own way down. fields_flow() gives each tile one
+  way out, to its lowest neighbour; on a smooth slope that is the same
+  direction tile after tile, and water crosses a long ruler-straight
+  line. Water runs down every slope open to it, the steepest most. So
+  each tile in order[] takes, among its neighbours in 'card' that were
+  reached before it and are no higher once pits are filled, one with a
+  chance in proportion to the drop to it (on a flat, where there is no
+  drop, any of them alike); dither[i] in [0, 1) decides. Those
+  neighbours are nearer the water in the flood's order, so every path
+  still ends at water without a loop, and down[] is rewritten in place.
+  Returns FALSE only if memory runs out.
+**************************************************************************/
+bool fields_wander(const float *filled, const int *card, const int *order,
+                   int count, int n, const float *dither, int *down)
+{
+  int *pos = malloc(sizeof(*pos) * (n > 0 ? n : 1));
+  int i, k, d;
+
+  if (pos == nullptr) {
+    return FALSE;
+  }
+  for (i = 0; i < n; i++) {
+    pos[i] = -1;               /* Water, or not reached */
+  }
+  for (k = 0; k < count; k++) {
+    pos[order[k]] = k;
+  }
+
+  for (k = 0; k < count; k++) {
+    int ways[FIELDS_DIRS], m = 0;
+    float drop[FIELDS_DIRS], total = 0.0, pick;
+
+    i = order[k];
+    for (d = 0; d < FIELDS_DIRS; d++) {
+      int j = card[i * FIELDS_DIRS + d];
+
+      /* A neighbour of a reached tile is reached land or water, and
+       * water (pos -1) ends every way. */
+      if (j < 0 || pos[j] >= k || filled[j] > filled[i]) {
+        continue;
+      }
+      ways[m] = j;
+      drop[m] = filled[i] - filled[j];
+      total += drop[m];
+      m++;
+    }
+    if (m == 0) {
+      continue;
+    }
+    pick = dither[i] * (total > 0.0 ? total : m);
+    for (d = 0; d < m - 1; d++) {
+      pick -= total > 0.0 ? drop[d] : 1.0;
+      if (pick < 0.0) {
+        break;
+      }
+    }
+    down[i] = ways[d];
+  }
+  free(pos);
+
+  return TRUE;
+}
+
+/**********************************************************************//**
+  Water flow: each tile in order[] collects its own rain and all that
+  drains into it through down[]. flow[] is 0 for tiles not in order[]
+  except where land drains into them (the water at a river's mouth).
+**************************************************************************/
+void fields_accumulate(const int *down, const int *order, int count,
+                       const float *rain, int n, float *flow)
+{
+  int i, k;
+
+  for (i = 0; i < n; i++) {
+    flow[i] = 0.0;
+  }
+  for (k = 0; k < count; k++) {
+    flow[order[k]] = rain[order[k]];
+  }
+
+  /* Upstream tiles come later in order[], so walking it backwards
+   * hands each tile's whole flow on before its downstream tile is
+   * passed. */
+  for (k = count - 1; k >= 0; k--) {
+    int t = order[k];
+
+    if (down[t] >= 0) {
+      flow[down[t]] += flow[t];
+    }
+  }
+}

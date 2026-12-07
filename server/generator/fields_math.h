@@ -63,5 +63,11 @@ bool fields_rank_by(const float *first, const float *second,
 int fields_pick_share(float rank, const int *weight, int count);
 bool fields_distance(const struct fields_grid *grid, const bool *from,
                      int most, int *dist);
+bool fields_flow(const float *height, const bool *water, const int *card,
+                 int n, float *filled, int *down, int *order, int *count);
+bool fields_wander(const float *filled, const int *card, const int *order,
+                   int count, int n, const float *dither, int *down);
+void fields_accumulate(const int *down, const int *order, int count,
+                       const float *rain, int n, float *flow);
 
 #endif /* FC__FIELDS_MATH_H */

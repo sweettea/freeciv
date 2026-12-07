@@ -265,6 +265,170 @@ static void test_ridges(void)
 }
 
 /**********************************************************************//**
+  Flow routing on a row (water, then heights 0.3, 0.1, 0.5, 0.2) worked
+  by hand, and on a random grid: every reached land tile drains to water
+  without a loop, and flow grows downstream.
+**************************************************************************/
+static void test_flow(void)
+{
+  enum { W = 20, H = 15, N = W * H };
+  float height[5] = { 0.0, 0.3, 0.1, 0.5, 0.2 };
+  bool water[5] = { TRUE, FALSE, FALSE, FALSE, FALSE };
+  float rain[5] = { 0.0, 1.0, 1.0, 1.0, 1.0 };
+  int adj[5 * FIELDS_DIRS], down[5], order[5], count;
+  float filled[5], flow[5];
+  static float gh[N], gfilled[N], grain[N], gflow[N];
+  static bool gwater[N];
+  static int gadj[N * FIELDS_DIRS], gdown[N], gorder[N];
+  int i, gcount;
+
+  make_row(adj, 5);
+  CHECK(fields_flow(height, water, adj, 5, filled, down, order, &count));
+  CHECK(count == 4);
+  CHECK(order[0] == 1 && order[1] == 2 && order[2] == 3 && order[3] == 4);
+  CHECK(down[0] == -1 && down[1] == 0 && down[2] == 1 && down[3] == 2
+        && down[4] == 3);
+  CHECK(CLOSE(filled[2], 0.3));           /* A pit 0.2 deep */
+  CHECK(CLOSE(filled[4], 0.5));           /* A pit 0.3 deep */
+  fields_accumulate(down, order, count, rain, 5, flow);
+  CHECK(CLOSE(flow[4], 1.0) && CLOSE(flow[3], 2.0) && CLOSE(flow[2], 3.0)
+        && CLOSE(flow[1], 4.0) && CLOSE(flow[0], 4.0));
+
+  /* Water at both ends: the pit between drains over the lower rim. */
+  {
+    float h2[5] = { 0.0, 0.9, 0.1, 0.5, 0.0 };
+    bool w2[5] = { TRUE, FALSE, FALSE, FALSE, TRUE };
+
+    CHECK(fields_flow(h2, w2, adj, 5, filled, down, order, &count));
+    CHECK(count == 3);
+    CHECK(down[2] == 3);
+    CHECK(CLOSE(filled[2], 0.5));
+  }
+
+  /* No water: nothing is reached. */
+  water[0] = FALSE;
+  CHECK(fields_flow(height, water, adj, 5, filled, down, order, &count));
+  CHECK(count == 0);
+
+  /* A random grid with a lake of water in the middle, four-way steps. */
+  srand(11);
+  for (i = 0; i < N; i++) {
+    int x = i % W, y = i / W, d;
+
+    gh[i] = (float) rand() / RAND_MAX;
+    gwater[i] = (x == W / 2 && y == H / 2);
+    grain[i] = 1.0;
+    for (d = 0; d < FIELDS_DIRS; d++) {
+      gadj[i * FIELDS_DIRS + d] = -1;
+    }
+    gadj[i * FIELDS_DIRS + 1] = y > 0 ? i - W : -1;
+    gadj[i * FIELDS_DIRS + 3] = x > 0 ? i - 1 : -1;
+    gadj[i * FIELDS_DIRS + 4] = x < W - 1 ? i + 1 : -1;
+    gadj[i * FIELDS_DIRS + 6] = y < H - 1 ? i + W : -1;
+  }
+  CHECK(fields_flow(gh, gwater, gadj, N, gfilled, gdown, gorder, &gcount));
+  CHECK(gcount == N - 1);
+  fields_accumulate(gdown, gorder, gcount, grain, N, gflow);
+  for (i = 0; i < gcount; i++) {
+    int t = gorder[i], steps = 0;
+
+    while (!gwater[t] && steps <= N) {
+      CHECK(gflow[gdown[t]] >= gflow[t]);
+      CHECK(gfilled[gdown[t]] <= gfilled[t]);
+      t = gdown[t];
+      steps++;
+    }
+    CHECK(gwater[t]);
+  }
+  CHECK(CLOSE(gflow[W * (H / 2) + W / 2], N - 1));
+}
+
+/* A 2x2 grid: tile 0 at the north-west, 1 east of it, 2 south of it,
+ * 3 at the south-east, with cardinal slots north 1, west 3, east 4,
+ * south 6. */
+static void make_square(int *card)
+{
+  int i;
+
+  for (i = 0; i < 4 * FIELDS_DIRS; i++) {
+    card[i] = -1;
+  }
+  card[1 * FIELDS_DIRS + 3] = 0;
+  card[1 * FIELDS_DIRS + 6] = 3;
+  card[2 * FIELDS_DIRS + 1] = 0;
+  card[2 * FIELDS_DIRS + 4] = 3;
+  card[3 * FIELDS_DIRS + 1] = 1;
+  card[3 * FIELDS_DIRS + 3] = 2;
+  card[0 * FIELDS_DIRS + 4] = 1;
+  card[0 * FIELDS_DIRS + 6] = 2;
+}
+
+/**********************************************************************//**
+  Water's way down on a 2x2 grid with water at the north-west, worked
+  by hand: on slopes by the drop, on a flat alike.
+**************************************************************************/
+static void test_wander(void)
+{
+  float height[4] = { 0.0, 0.5, 0.3, 0.9 };
+  bool water[4] = { TRUE, FALSE, FALSE, FALSE };
+  float dither[4] = { 0.0, 0.3, 0.3, 0.3 };
+  int card[4 * FIELDS_DIRS], down[4], order[4], count;
+  float filled[4];
+
+  make_square(card);
+  CHECK(fields_flow(height, water, card, 4, filled, down, order, &count));
+  CHECK(count == 3 && down[3] == 2);    /* Its lowest neighbour */
+
+  /* From tile 3, drops 0.4 north and 0.6 west: north below 0.4. */
+  CHECK(fields_wander(filled, card, order, count, 4, dither, down));
+  CHECK(down[3] == 1 && down[1] == 0 && down[2] == 0);
+  dither[3] = 0.5;
+  CHECK(fields_wander(filled, card, order, count, 4, dither, down));
+  CHECK(down[3] == 2);
+
+  /* A flat: tile 3 is reached from tile 1, first in; either way down
+   * alike, by the dither. */
+  height[1] = height[2] = height[3] = 0.5;
+  CHECK(fields_flow(height, water, card, 4, filled, down, order, &count));
+  CHECK(order[0] == 1 && order[1] == 2 && order[2] == 3);
+  dither[3] = 0.4;
+  CHECK(fields_wander(filled, card, order, count, 4, dither, down));
+  CHECK(down[3] == 1);
+  dither[3] = 0.6;
+  CHECK(fields_wander(filled, card, order, count, 4, dither, down));
+  CHECK(down[3] == 2);
+}
+
+/**********************************************************************//**
+  On a flat the flood reaches tiles first in, first out: a 3x2 flat
+  with water at the south-east (tile 5). Tile 1, pushed after tile 4,
+  is reached after it although its index is lower.
+**************************************************************************/
+static void test_flow_flat(void)
+{
+  float height[6] = { 0.5, 0.5, 0.5, 0.5, 0.5, 0.0 };
+  bool water[6] = { FALSE, FALSE, FALSE, FALSE, FALSE, TRUE };
+  int card[6 * FIELDS_DIRS], down[6], order[6], count, i;
+  float filled[6];
+
+  for (i = 0; i < 6; i++) {
+    int x = i % 3, y = i / 3, d;
+
+    for (d = 0; d < FIELDS_DIRS; d++) {
+      card[i * FIELDS_DIRS + d] = -1;
+    }
+    card[i * FIELDS_DIRS + 1] = y > 0 ? i - 3 : -1;
+    card[i * FIELDS_DIRS + 3] = x > 0 ? i - 1 : -1;
+    card[i * FIELDS_DIRS + 4] = x < 2 ? i + 1 : -1;
+    card[i * FIELDS_DIRS + 6] = y < 1 ? i + 3 : -1;
+  }
+  CHECK(fields_flow(height, water, card, 6, filled, down, order, &count));
+  CHECK(count == 5);
+  CHECK(order[0] == 2 && order[1] == 4 && order[2] == 1 && order[3] == 3
+        && order[4] == 0);
+}
+
+/**********************************************************************//**
   Median of odd and even counts.
 **************************************************************************/
 static void test_median(void)
@@ -306,6 +470,9 @@ int main(void)
   test_noise();
   test_octaves();
   test_ridges();
+  test_flow();
+  test_flow_flat();
+  test_wander();
   test_median();
   test_distance();
 
