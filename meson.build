@@ -4800,6 +4800,7 @@ install_data(
   'doc/README.fcdb',
   'doc/README.governor',
   'doc/README.graphics',
+  'doc/README.mapgen-fields',
   'doc/README.modpack_installer',
   'doc/README.msys2',
   'doc/README.nations',

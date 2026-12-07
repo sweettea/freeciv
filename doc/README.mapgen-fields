@@ -1,0 +1,797 @@
+The FIELDS map generator
+========================
+
+  set generator FIELDS       ("Layered fields")
+
+The FIELDS generator builds a world from several independent random
+fields laid over the map, lets them act on one another (high ground
+casts rain shadows, water runs downhill, rivers cut valleys, lay
+floodplains and pool into lakes, the sea wears soft coasts back and
+rivers build deltas)
+and then chooses each tile's terrain from all of them together.
+Wetness, drainage and relief interact, so river valleys, rain-shadow
+deserts, wet lowland swamps and dry uplands come where the fields put
+them.
+
+The idea, worlds made of separate seeded fields of elevation, rainfall,
+temperature, drainage, volcanism and wildness, each with its own range
+and roughness, with rain shadows, erosion and rejection of worlds that
+come out short, comes from the advanced world generation of the game
+Dwarf Fortress. Only the mechanics are borrowed; nothing of its code,
+text or data.
+
+The code is in server/generator/fields_map.c (everything that touches
+the map) and server/generator/fields_math.c (the arithmetic, on plain
+arrays, with no Freeciv dependency; tested by tests/mapgen_fields_test.c
+with 'meson test mapgen_fields').
+
+
+Order of work
+-------------
+
+  elevation (+ continents, volcanism) -> land height from ridges
+     (mountain ranges) -> sea level and lakes, together, from 'landmass'
+     -> temperature (latitude, height, noise, equalized)
+     -> polar ice
+     -> rainfall (noise + wind with rain shadows), drainage, wildness
+     -> water: fine relief, flow routing, erosion, graded valleys;
+        floodplains where streams run flatter than their grade; land
+        ranked by the relief the ranges have left; runoff, rivers
+     -> coasts: waves and the current from the wind; what the valleys
+        lost and the floodplains did not keep built out over the sea
+        floor as deltas at river mouths; as much taken by the sea from
+        soft, exposed rock
+     -> terrain per tile from all fields
+     -> rejection rules: room at every start, start-worthy land
+        (up to 5 draws)
+  then, as for every generator: tiny islands, ocean depth, continent
+  numbers, small lakes made lake terrain, resources, huts, start
+  positions.
+
+
+The fields
+----------
+
+Every field is value noise in several octaves: random values on a
+lattice, spread smoothly over the tiles with a cubic B-spline. Octave L
+has lattice points about 2^(L+1) tiles apart; a field has every octave
+from 2 tiles up to the longer side of the map. Each field has a shape:
+
+  feature    size of its main features, in tiles, on a large map: the
+             octave at it has weight 1 (between two octaves, both
+             share it)
+  roughness  weight of each finer octave relative to the next coarser
+             one; near 0 smooth, near 1 ragged
+  broad      the same for each octave coarser than the feature: a
+             weak grouping of the features on a larger scale
+
+So a larger map holds more features of the same size, rather than the
+same features magnified. But a small map with features of a large
+map's size holds two or three of each, all of one look: one desert, one
+range. So below a longer side of 256 tiles every feature size, and the
+wind's reach and recovery, shrink with the square root of the map's
+side, to no less than half: a map a quarter as wide holds half as many
+features across, halfway (in octaves) between fixed sizes and sizes in
+proportion to the map. The floor keeps a feature several tiles wide.
+Octave weights move continuously with the feature size and the map (an
+octave that has just begun to fit fades in over a doubling of the
+map), so no map size makes the look jump.
+
+  map            longer side   scale
+  80x50, size 4       80        0.56
+  size 8             108        0.65
+  size 16            156        0.78
+  200x200            200        0.88
+  500x500            500        1
+
+  field         feature  roughness  broad   used for (feature on a
+                                                     large map)
+  elevation        16     0.55      0.5     landmasses, height
+  continent       128     0.50      0.5     grouping into continents
+  ridge            32     0.40      0.3     mountain ranges
+  crest            16     0.50      0.5     high and low stretches
+  temperature      32     0.50      0.5     departures from latitude
+  rainfall         16     0.50      0.5     half of the rainfall
+  wind (x2)        32     0.50      0.5     turning of the wind
+  drainage          8     0.60      0.5     dry land and swamps
+  wildness          8     0.60      0.5     overgrown or open land
+  volcanism         4     0.70      0.5     uplift of hot spots
+  rock              3     0.60      0.5     hard and soft coasts
+  fine relief       2     0.50      0.5     turning water on plains
+  pole reach       32     0.50      0.5     where 'flatpoles' ends
+  strait            8     0.50      0.5     width of the polar strait
+
+Most fields are then ranked: each tile's value is replaced by its rank,
+spread evenly over 0..1. A ranked field has a known distribution, so a
+threshold on it is a share of the tiles: "the highest 30% of the land"
+is "height above 0.7", whatever the noise looked like.
+
+Elevation. The elevation noise plus the continent field, ranked over
+the map, lifted where volcanism is in its top 8% (by up to 0.35, so
+hot spots make peaks on land and island arcs at sea), lowered toward
+the poles by 'flatpoles' and to nothing near map edges that do not
+wrap, and ranked again. The 'flatpoles' ramp falls in a straight line
+from nothing at 2.5 times ICE_BASE_LEVEL from the pole to
+1 - flatpoles/100 at the pole, with its reach from the pole varied
+along the parallel by a quarter per standard deviation of a broad
+field: a flattening that ends on a parallel cuts every continent's
+polar coast along it. With 'separatepoles' the elevation also falls
+to nothing at the pole across the polar latitudes (from the frozen
+line, twice ICE_BASE_LEVEL), along the same varied reach, so no
+continent reaches a pole.
+
+Sea and lakes are set together. The shore starts at 1 - landmass/100
+(the ranking makes that a share of the map), the water is routed over
+the land (see Water), and the pits hold lakes; lakes take land, so the
+shore is moved by the land missing and the lakes made again, up to
+eight times, until the land left is within a fifth of a point of
+'landmass' (the nearest level seen is kept). Lakes are then water for
+good: the climate sees them, erosion does not drain them.
+
+The tiles of a pit filled more than 0.03 of the land's height can hold
+its lake. A lake fills them unless the pit is larger than its basin's
+water keeps: a lake loses to the air what its basin gathers once it
+covers about 0.4 of the basin (Earth's land: rain about 0.8 m a year,
+0.3 m of it running off, open water evaporating about 1.2 m;
+0.3 / (1.2 - 0.8 + 0.3)). The land's rain comes from the sea, so that
+share scales with sea over land against Earth's 71% sea, and with
+'wetness'. A larger pit holds a lake on that many of its deepest
+tiles, with no outlet: water reaching it stays, and its surface is
+the height of its highest tile, not its pit's rim. At landmass 30 a lake
+may take 0.38 of its basin, at 85 a thirtieth, so lakes can never take
+more land than the sea can give back. Small lakes become lake terrain
+through the common regenerate_lakes(); large ones stay inland seas.
+
+The continent field's features (128 tiles) are wider than most maps;
+on such a map it would only tilt the whole map, so it comes in as the
+map's longer side grows from one to two continent sizes: a 500x500 map
+gets a few continents of varied country and many islands, a medium map
+keeps the landmasses it had.
+
+Mountain ranges. Land height is 15% height above the shore (coasts
+low, cores a little higher) and 85% relief. Relief is a ridge: 1 where
+the ridge noise crosses zero, falling to 0 at 0.4 standard deviations
+from zero, so it draws long winding chains a few dozen tiles apart,
+not blobs; the crest field scales each stretch of a chain between 0.3
+and 1 of its height, so a range has high stretches (mountains) and low
+ones (passes of hills); a volcanic hot spot is a peak wherever it is.
+After the water has cut it (see Water), land is ranked over the land by
+the relief the ranges have left, 0..1, so the hills and mountains (the
+top 'steepness' percent) lie along the ranges, with hills on their
+flanks. 0.27 of that high ground, the crests, is mountains: then a
+range is mostly one or two mountains wide with hills on its flanks and
+in its passes, which reads as a range, and where ranges meet the solid
+mountain is a fifth less than with a third (at a half the crests are
+six to ten wide). Near the poles 'flatpoles' takes the
+relief down by the same factor as the elevation.
+
+Temperature. The colatitude of the tile (which already accounts for
+'northlatitude', 'southlatitude' and the topology), cooled by up to
+30% on the highest land (enough that high temperate ranges carry cold
+country, not so much that tropical ranges freeze), plus noise of 4% of
+the colatitude range per standard deviation. The latitudes decide how
+much of the world lies in each climate; height and weather should only
+move the lines between climates about. So when the map spans a wide
+range of colatitude the result is spread evenly back over that range.
+It is classified frozen / cold / temperate / tropical by the game's
+levels for the 'temperature' setting (mapgen_topology.h), and each
+tile's warmth is read from the same levels: 0 on the cold line, 1 on
+the tropical line, up to 2 beyond.
+
+Polar ice. Where the ruleset has no frozen ocean, frozen sea becomes
+polar land. With 'separatepoles' the ice keeps a strait of open sea
+from all other land, frozen or not, one to three tiles wide as a field
+of features 8 tiles across varies it along the coast: the sea between
+the pole and a continent follows the continent's coast, and a
+continent reaching into the cold keeps its own glacier. This is
+decided before the water, so a river reaching the ice crosses it to
+open water.
+
+Rainfall. Half from its own noise and half from the wind. The
+prevailing wind is from the east within 30 degrees of the equator, from
+the west between 30 and 60, from the east beyond (Earth's three
+circulation cells), turning over 10 degrees either side of each
+boundary; two noise fields turn it further, each by half the
+prevailing wind per standard deviation. However they turn it, it keeps
+within 30 degrees of east-west: an angle a off east-west becomes
+30 tanh(a / 30) degrees, so a wind nearly east-west is hardly turned,
+and where the prevailing wind passes through zero, along the boundaries
+between cells, the wind blows weakly east or west at a slant rather
+than north or south outright, and the rain shadows lie offset at a
+slant. (Seeds 41-43 at 200x200: median 19 degrees off east-west, none
+beyond 30.) Each tile's upwind neighbour
+is the one nearest the wind's direction, chosen at random between the
+two nearest with a chance that falls with the angle, so a path
+followed back keeps the wind's direction on average and is not tied to
+rows or to eight directions. For each land tile the path is followed
+back up to 32 tiles to the sea (saturated air) or else starts as air
+long over land, with half that moisture. Walking forward, over each
+land tile the air moves 8% of the way toward that inland moisture: sea
+air dries and levels off, and air dried by a range takes water up
+again within a dozen tiles or so. On every rise it loses moisture in
+proportion to the rise: climbing the whole height of the land rains
+out about 3/4 of it. What is lost falls on the windward slope: a
+tile's rain is the moisture reaching it raised by 3 times its own
+rise. That is the rain shadow. Two smoothing passes blend neighbouring
+paths, the mix is ranked over the land, and 'wetness' shifts every
+tile's rainfall by up to a quarter either way ((wetness - 50) / 100 *
+0.5).
+
+Drainage and wildness. Plain noise, ranked over the land. Drainage
+moves the dry limit and makes badly drained wet lowland swamp.
+Wildness decides how overgrown wet land is: Freeciv's generator places
+no creatures (animals come from the ruleset), so the wildness field is
+used for forest and jungle against open land.
+
+
+Water
+-----
+
+Water shapes the land before the land's height is ranked into hills
+and mountains. Ranked, the plains spread over two thirds of the rank,
+so a range cut by its valleys would fall below uncut plains, and the
+re-ranking would lift those into mountain plateaus. Before ranking the
+plains are low (their height above the shore is 15% of the land's) and
+the ranges high.
+
+Routing. A priority flood over cardinal steps (the steps a river may
+take): from all sea at once, land is reached lowest first, and on a
+flat first come, first served, which gives every land tile a path to
+water with no loop, and in every pit the level to which it fills
+before spilling. Each tile then takes one of its downhill ways (to a
+neighbour reached before it and no higher once pits are filled) with a
+chance in proportion to the drop, any of them alike on a flat: water
+runs down every slope open to it, the steepest most, so a course on a
+smooth slope is not one direction tile after tile. Lakes are passed
+through at their surface; a lake without an outlet keeps what reaches
+it.
+
+Fine relief. Before anything is cut, the land gets rises and hollows a
+tile or two across, as high as the plains fall in one tile (the median
+fall along the water's way over lowland): where the land is nearly
+flat they turn the water this way and that, where it is steep they
+hardly do. So plains rivers wander and mountain streams run straight.
+They steer the water only: the land gives them back before its height
+is ranked for terrain, or once erosion has cut the ranges low the
+hills threshold would fall among them and scatter lone hills.
+
+Valleys. Valleys are carved by the land that drains through them, over
+climates that came and went; today's rain only decides where rivers
+run now. A river's catchment is 20 tiles on a large map (see Rivers).
+Three passes of stream erosion lower each tile by half its drop to its
+downstream tile, times the square root of its catchment over a river's
+(at most 1). Then each valley is cut to its stream's graded profile,
+sea-most first along the course the water takes: a valley floor under
+a river's catchment climbs 0.0025 of a range's height per step, and a
+stream's slope eases with its water to the power 0.6 (Earth's rivers
+steepen toward their heads about so: the slope falls with the area
+drained to a power commonly put between 0.4 and 0.7), steeper for a
+smaller catchment; where the land stands below its profile the profile
+goes on from the land. That slope is the erosion's one dial
+(FIELDS_GRADE_SLOPE): lower, and valleys bite deeper into the ranges,
+a broad range is dissected into ridges with valleys between, and the
+water of two close ranges, gathering in the gap, wears it to lowland
+with a river in it. With the high ground chosen by the relief the
+ranges have left (below), the dial sets how often a chain is cut: the
+lower it is, the more gaps along a crest and the smaller the largest
+mountain masses, while the chains hold. The water is not
+routed again after grading, so rivers keep the course they had on the
+uncut land.
+
+Floodplains. Grading only cuts. A share of what it cut is still on its
+way down (0.005: the valleys were cut over millions of years, the
+coasts are as young as the sea level, some thousands; see Coasts), and
+it is carried down the water's way, the head of each stream first.
+Where a stream with a river's catchment stands below its graded height
+(the land was low there: a basin, the flats above a lake or by the
+sea), it cannot carry all its load, and lays down what it carries up to
+that height; with more to spare it raises its low banks to its own
+level. No new slope decides it: the grade is the same one the valleys
+were cut to. What settles is taken from what goes on, so a river that
+builds a plain upstream brings less to its mouth, and a lake keeps what
+reaches it, so a river ending in a lake builds a plain where it comes
+in, and a basin no lake fills gets a level floor. A floodplain buries
+the ranges' relief under what the river laid, so it ranks with the land
+the ranges never raised, below their hills, and it is watered by its
+river (see Terrain): along a river through dry country it is plains or
+grassland, and in wet, badly drained country the swamp rule decides as
+anywhere else. The valley floor under a river's catchment was already
+watered and the river tile too; the floodplain adds its banks. In 37
+test worlds it is about one tile in seventy-five of the land, in
+patches of one to fifteen tiles.
+
+High ground. Grading cuts land toward the water it drains to, the sea
+or a lake. A basin draining to a lake high among ranges is level
+country around its lake, though high above the sea; ranked by height
+above the sea it would become mountains and join the ranges around it
+into one mass. So heights are taken above the water each tile drains
+to, before the water and after it.
+
+Hills and mountains are rugged land, and what makes land rugged is the
+ranges: the relief they still have once the water has cut them. That
+is a tile's relief as the ridges and hot spots raised it, times the
+share of its height above its water that erosion left. Along a crest
+the water did not reach, the crest stands at its full relief: a chain
+of mountains, continuous where nothing cut it. Where a valley crossed
+the crest, its relief falls with the cut: a gap or a pass. The spurs
+between valleys cut down from a broad range keep what is left of their
+height: hill country on the flanks. Ranked by height above its water
+alone, a range cut low would be outranked by the broad country between
+ranges, and its high ground would scatter into patches of hills with
+peaks dotted through them, hard to follow as a range. Land
+the ranges never raised has no relief of theirs; among itself it ranks
+by height above its water, below all land they did, so the swamp line
+and the runoff (both read the same rank) still go by height there.
+
+'steepness' is a share of that rank over the dry land. Whether
+country is rugged is a matter of its neighbourhood: ranked tile by
+tile, cut-down country would give lone hills by differences of a
+hair, so the high ground is chosen after one pass of the neighbour
+mean. Which of it is mountains is a matter of the tile: the top 0.27
+of the high ground by its own relief left, so the mountains follow the
+crest where it stands, with hills on its flanks and in its gaps.
+
+Rivers: a river begins where the runoff of 20 tiles of average land
+has gathered, on a large map. Of the rain on the lowest land 0.3 of
+0.8 runs off (Earth's land); land standing high above its water stands
+on long slopes, where rain runs off before it can soak in, so the
+share rises with the rank of that height, to all of it on the highest.
+The threshold counts the land's mean share, so rivers carry as much
+water in all as rain alone would give, but high ground gathers a
+river's worth sooner: rivers rise among the ranges. A river is a line
+a tile wide, so its share of the land falls with the catchment in
+tiles whatever the size of the features; the catchment shrinks with
+the feature scale (a valley's length), so a smaller map's valleys each
+gather a river and its share of river land is larger by about the
+inverse square root of the scale. 'wetness' moves every tile's rain,
+so it moves the rivers through the water itself. At the defaults
+(seeds 41-43) 6.0% of the land carries a river at 80x50, 6.9% at size
+4, 4.2% at size 8, 6.2% at 200x200 and 7.4% at 500x500.
+Flow only grows downstream, so every river tile drains into a river,
+a lake or the sea: every river reaches water, and each starts where
+the gathered water first passes the threshold, which is high wet
+ground. Two rivers do not run side by side: where four river tiles
+would stand in a square, the smaller river starts below the point
+where the two part, and a river that turns round a single rise and
+closes a square on itself cuts off the bend. A river keeps one of the
+ruleset's generated river types from source to mouth. Where a river
+runs on terrain without "CanHaveRiver" the terrain is changed: the
+water has gathered there and keeps its course.
+
+
+Coasts
+------
+
+The sea level draws the first coasts. Then the rivers put down at their
+mouths what the water cut from their valleys, and the sea wears back
+soft rock where its waves strike: land grows in calm water and is lost
+on rough, soft coasts. Neither changes how much land there is.
+
+Waves. Waves grow with their fetch, the open water the wind has blown
+over: each sea tile's energy is how far the wind's path runs back from
+it over open sea, over the wind's reach (32 tiles on a large map, as
+for the rain), 1 for a sea grown as far as it will. Two passes spread
+it as waves bend round headlands and into bays, the shore taking their
+energy and giving none back, so the water off a headland or a small
+island stays rough while a bay or a strait ringed by land is calm. The
+surf on a land tile is the most that any sea beside it sends at it: all
+its energy for waves driven straight at the shore, half for waves
+running along it, none for waves running away. So the coasts the wind
+blows onto are rough and the lee coasts calm. Lakes, water no larger
+than a lake (see Deltas) and frozen sea make no waves, and the sea
+wears no shore beside a lake.
+
+Current. The surface current is the wind's drift. Beside a shore the
+water cannot run into the land, so there the part of the wind toward
+the land is taken away and the current runs along the shore: the
+longshore drift that waves breaking at a slant set up, which moves sand
+along a coast.
+
+Deltas. The water cut each valley by some depth (see Water), and a
+share of what it cut, less what the floodplains kept, was carried down
+the water's way to the sea; a lake keeps what reaches it, and so does a
+body of water below the shore that is no larger than the ruleset lets a
+lake be (lake_max_size), as the game makes it a lake; nor do deltas
+fill a sea until it is that small. Where a river comes out, its
+sediment builds new land. It is a volume: a sea tile takes its depth
+below the shore to fill, the sea floor being the land's height above
+the shore carried on below it (the elevation field, which also gives
+the ocean its depth). So the same load builds far over a shallow shelf
+and little where the shore drops away, and a river from the ranges,
+which cut deeper, builds more than one from the plains. The share,
+0.005, is of the order the ages give (the sea has stood where it is for
+some thousands of years; the valleys took millions), and is chosen
+within it so that the largest deltas cover about what Earth's do: those
+of the Nile and the Mississippi about 1% of their basins, that of the
+Ganges and Brahmaputra, fed by the Himalayas, about 6%; in 37 test
+worlds the delta of the largest river that builds one covers 2% to 13%
+of its basin, in half of them less than 5%. A mouth whose sediment
+fills fewer than three tiles builds nothing and its sediment goes out
+to deep water: one or two tiles only fill the mouth beside its banks, a
+nick in the shore that reads as a dash, and three is the least that
+reaches out past both banks. The volume alone would leave such dashes
+at nearly nine mouths in ten; three is a chosen number, for the look of
+a coarse map. The largest rivers build first, and claim the calm water
+near them.
+
+Sediment settles where the water is calm, is carried by the drift, and
+goes where the river takes it, and it thins the further it is carried.
+From the river's mouth new land grows tile by tile, each time taking
+the tile beside it whose cost is least, in any direction the map has; a
+tile costs its distance from the mouth, so a delta grows out from its
+mouth, not along the coast. Water as rough as the open sea makes a tile
+three times dearer than still water. Where the waves are rough, a tile
+down the current from the mouth costs half one across it, and one up it
+half as much again: the drift is driven by waves breaking at a slant,
+so a current over calm water carries nothing. A tile out along the way
+the river's flow leaves its mouth (along its last step, turned seaward
+by the shore) costs 0.4 of one across it in still water, less of a
+saving as the waves rise: the river's flow carries its sediment out as
+far as the waves let it. The lines of equal cost are ellipses with the
+mouth at a focus, drawn out along the river's flow. So a river reaching
+a calm sea builds a long lobe out into it, as the Mississippi's; a
+rougher sea gives a broader, shorter fan, as the Nile's; and a rough
+coast draws the sediment down the drift into a point, until it finds
+calm water in the lee of a headland or a bay. The floor gives each
+delta its own reach: when the tile the sediment is carried to next is
+deeper than what is left, what is left settles there under water and
+the delta ends. Sediment is carried, so it does not cross deep water to
+settle in shallower water beyond: passed over, the deep tiles would let
+a delta run on along the shallow rim of a bay into a strip, and taken
+into the order, the floor would draw every delta along the shore. A
+river whose mouth faces deep water builds nothing, as the Congo, whose
+mouth is a canyon, builds no delta. The rule is the same on every grid,
+as distances and directions are taken on the plane, so a delta on an
+isometric or hex map has the shape it has on a square one. A delta
+never cuts its river off from water: its land joined to the mouth by
+the steps a river takes always reaches water, and the river runs on
+across it by those steps to the furthest of its new shore that does not
+set it beside another river, or beside itself where the delta hooks
+back. Delta land is lowland with the climate and the water of the land
+it grew from, so a delta is green in a desert and swampy where its
+river's country is wet. Nothing is built on frozen sea, on water
+another river flows into, at a mouth where a river running along the
+coast would close a ring with the new channel (two rivers reaching the
+sea side by side build one delta, the larger's), or within three tiles
+of polar ice, so the strait that 'separatepoles' keeps is as the ice
+made it.
+
+The sea wears back. The shore was set to give 'landmass', so the sea
+takes as many tiles as the deltas built: the coasts change the land's
+shape, never its amount. Rock is a field of hard and soft stretches a
+few tiles long; the softer half of the land (clay, sand, chalk) gives
+way to the waves, and the rest stands. The sea wears coasts where its
+surf is at least a tenth of the open sea's, so a sheltered bay or strait
+is left alone, and on those coasts the rock decides: the softest goes
+first, and a tile two behind the first coast goes only if its rock is
+softer still, so a cut is deepest where the rock is softest. (Ordered
+by the waves instead, the sea would take the tip of every point it
+strikes from three sides and comb the coast straight.) The sea works in
+four passes, finding the waves again after each: a cut opens the coast
+behind it, and deepens into a bay until the bay, ringed by land, is too
+calm to cut. A bay once begun shelters its own shore and turns the
+waves onto the headlands either side, which waves a tile across cannot
+see, so the sea takes no more than four tiles within three steps of
+any tile: a long soft shore becomes bays between headlands, not a coast
+cut back in a row. It takes only lowland (hills and mountains are hard
+rock and stand as cliffs), no tile with a river (a river's mouth is fed
+by its own sediment), none beside a lake, none frozen, none more than
+two tiles behind the first coast (cliffs retreat only so far while the
+sea stands where it is), no more than a tenth of any landmass (a small
+island stands where the waves are strongest and would be the first land
+lost, though it may be a city's only land), and none whose loss would
+leave land beside it alone. If the sea finds fewer tiles it may take
+than were built, the last built go back to the sea.
+
+Terrain
+-------
+
+No terrain, extra or resource is named: terrain is chosen with
+pick_terrain() from the ruleset's mapgen properties, and open land by
+the terrains' food and shields, so it works with any ruleset that sets
+them. For a land tile, the first that applies:
+
+  polar ice                   target frozen, avoid tropical
+  high ground (the top steepness percent of the land by the
+  relief the ranges have left, over the tile's neighbourhood):
+    the top 0.27 of it by the tile's own relief left
+                              target mountainous, avoid green (peaks)
+    the rest                  target mountainous, prefer green (hills)
+  frozen                      target frozen, avoid tropical
+  rainfall below (0.2 * warmth + 0.2 * (drainage - 0.5))
+                 * (1 - watered); watered is the larger of
+                 flow / river flow and valley catchment / a
+                 river's catchment, at most 1, and 1 on a
+                 floodplain
+                              cold:  target cold, avoid wet
+                              else:  target dry, prefer tropical or
+                                     temperate, avoid cold
+  rainfall above 0.7, drainage below 0.3, height below 0.35
+                              target wet, avoid foliage (swamp)
+  (rainfall + wildness) / 2 above 0.6
+                              tropical: target foliage, prefer
+                                        tropical, avoid cold
+                              else:     target foliage, avoid tropical
+  otherwise                   cold:  target cold, avoid wet
+                              else:  open land: what pick_terrain()
+                                     would take for target temperate,
+                                     prefer green, avoid mountainous,
+                                     by wetness (below)
+
+Dry country is where the rain falls short of what the land's warmth
+evaporates, so a hot world is a dry one and a cold one has little
+desert. Water gathered from upstream waters the ground, so drainage
+lines from wetter country cut into deserts. So does the floor of a
+valley cut by the water of a river's catchment of land (the valleys of
+Water), though no river runs in it today: its floor keeps water from
+the climates that cut it, wells and oases, and a valley draining less
+land is watered in proportion. A floodplain is watered by the river
+that laid it, so its banks are too. A desert is then crossed by green
+valley lines reaching in from its edges and the coast, and only country
+far from every valley is a desert's core. Relief comes before the
+frozen rule, so ranges run on into the frozen zone unless 'flatpoles'
+has flattened them.
+
+Open land is grassland on its wetter side and plains on its drier. No
+terrain property says which is wetter, so it is declared: of the open
+terrains, the one that feeds more is the wetter, and between two that
+feed alike the one that yields more shields is the drier (in the
+supplied rulesets grassland 2/0/0 against plains 1/1/0). The open land
+is ranked by its rain beyond its dry limit, the same limit as above, so
+a river or a valley's water makes land wetter and the warmth of the
+land drier; the open terrains share that rank in proportion to their
+weight for temperate land, as pick_terrain() would share them by
+chance, the driest the lowest ranks. Soils vary within a tile's
+country, so the two meet in a band rather than along a line: each
+tile's rank is moved at random by up to a quarter either way. So
+grassland lies in the wet country, along rivers and in deltas, plains
+in the dry country toward the deserts, and they mix where one gives way
+to the other.
+
+Water tiles take an ocean depth from how far below the shore they are
+(the common smooth_water_depth() then shapes the coasts), and frozen
+ocean in the frozen zone where the ruleset has it.
+
+
+Settings
+--------
+
+No new setting. Each existing one means, under FIELDS (read = FIELDS
+reads it itself; shared = the common code that every generator calls
+applies it after FIELDS has made the terrain):
+
+  setting        how     what it means here
+  landmass       read    The share of the map that is land, after lakes
+                         and before polar ice: the shore is set by rank,
+                         and moved as lakes take land, until that share
+                         stands above it (within a fifth of a point).
+                         More land is less sea to rain on it, so lakes
+                         take a smaller share of their basins. The
+                         coasts trade land tile for tile, so the share
+                         holds.
+  steepness      read    The share of the land that is hills and
+                         mountains: the top 'steepness' percent of the
+                         land by the relief the ranges have left after
+                         the water, which lies along the ranges; beyond
+                         the share they cover, the land standing highest
+                         above its water. 0.27 of
+                         it, the crests, is mountains, so a range is one
+                         or two mountains wide with hills on its flanks
+                         at any setting; 0 is flat, 100 all high.
+  wetness        read    How much rain falls: it shifts every tile's
+                         rainfall by up to a quarter either way. Less
+                         rain, more desert and fewer rivers; more rain,
+                         more swamp, forest, jungle and rivers (a river
+                         begins where enough rain has gathered), so more
+                         deltas and more coast worn back, and larger
+                         lakes in closed basins.
+  temperature    read    How warm the world is: it moves the lines
+                         between the frozen, cold, temperate and
+                         tropical zones (the game's levels, in
+                         mapgen_topology.h), and with them how much
+                         land is warm enough to dry out. 0: large polar
+                         zones, no tropics; 100: no ice, only tropical
+                         and dry country.
+  northlatitude, southlatitude
+                 read    Which latitudes the map spans, through the
+                         tile's colatitude: a hemisphere has one pole,
+                         500/500 one climate everywhere, an equatorial
+                         map no ice. The prevailing wind follows the
+                         same latitude.
+  flatpoles      read    How much the land near the poles is flattened:
+                         both its elevation (less land) and its relief
+                         (fewer ranges there); at 0 polar land has hills
+                         and mountains like any other. How far from the
+                         pole it reaches varies along the parallel. With
+                         'separatepoles' the polar latitudes are sea in
+                         any case, so it shows less.
+  separatepoles  read    Whether the poles are separate continents: the
+                         land falls to sea across the polar latitudes,
+                         and the polar ice keeps a strait of one to
+                         three tiles of sea from all other land, varying
+                         along the coast. Off: land and ice may reach
+                         any coast and the pole.
+  tinyisles      shared  One-tile islands are removed unless it is on
+                         (the common code keeps frozen ones). Allowed,
+                         FIELDS's ragged coasts leave a few: one to four
+                         a map at sizes 4 and 16.
+  mapsize, size, tilesperplayer, xsize, ysize
+                 read    The map's size; FIELDS also scales its feature
+                         sizes by it (see "The fields").
+  topology, wrap read    The map's own adjacency and wrapping; see
+                         "Topology".
+  mapseed        read    The world: the same seed gives the same world.
+  generator      read    FIELDS is used only when chosen.
+  startpos       shared  Start positions by the common code; the
+                         default is chosen by continent size (VARIABLE).
+                         FIELDS asks the common code where it would
+                         place the players, to test each start's room,
+                         and sets 'startpos' to a later mode of
+                         mapgen.c's fallback when the world has no room
+                         in the one asked for (see "Rejection and
+                         repair").
+  startunits     read    Its city founders: a start needs room for at
+                         least as many cities.
+  teamplacement  shared  As for every generator.
+  specials       shared  Resources, by the common code.
+  huts           shared  Huts, by the common code.
+  animals        shared  Animals, by the common code at game start.
+
+The shapes and thresholds above are named constants at the top of
+fields_map.c, each with a comment saying what it does in this world and
+why. They are choices of look and of the model, not rules of the
+game.
+
+
+Topology
+--------
+
+Nothing assumes a shape of map. The neighbour tables are built from
+the map's own adjacency (mapstep()), so hex, iso and every wrap come
+from Freeciv's own code. Noise is laid on the tiles' natural
+coordinates, scaled on iso maps so that a step is about one unit, and a
+wrapping axis gets a whole number of lattice cells in every octave, so
+there is no seam. The wind is a direction on the same plane; its
+upwind steps are chosen among the map's own neighbours (six on hex),
+take the short way across a wrap, and stop at map edges.
+
+
+Rejection and repair
+--------------------
+
+Rejection: a world is drawn again, up to five draws from the same
+random stream, if a start the common code would place on it has too
+little room, or if less than 30% of the land (polar ice aside) is
+terrain with the "Starter" flag.
+
+Room is read from the common code itself. Each draw is put on the map
+as the common code will see it (with 'tinyisles' off, without the lone
+tiles remove_tiny_islands() drowns), its continents numbered, and
+create_start_positions() asked where it would place the players in the
+'startpos' mode asked for; the random state is then restored and the
+start positions removed, so the world and the game go on as if nothing
+had been asked. A continent's room is how many cities it holds without
+two sharing a tile of their work areas (the ruleset's initial city
+radius), filled greedily outward from the starts placed on it, as a
+player would found them; a start's room is its continent's over those
+starts. A start needs room for at least two cities (room for one is no
+room to grow), or for as many as the city founders in 'startunits', if
+more.
+
+If the mode asked for leaves a start short, the later modes of
+mapgen.c's own fallback (SINGLE, 2or3, ALL, VARIABLE) are asked too.
+Among them a mode whose least start has room for twice the cities
+needed is preferred to one that fits with less, whatever their order:
+a forecast that fits only just is where the common code's own placing,
+after resources and lakes, leaves a start short. So draws are ranked:
+the mode asked for fitting; then a later mode fitting with twice the
+need to spare, earliest in the fallback first; then a later mode
+fitting with less, earliest first; then none fitting. Within each, the
+most start-worthy land, then the most room. If no draw passes, the
+best by that ranking is kept. When that world fits only a later mode,
+'startpos' is set to it and the server says so ("No world made has
+room for 2 cities at every start with startpos SINGLE; using 2or3.",
+then "Setting 'startpos' has been adjusted"); when it fits none,
+'startpos' is set to the mode whose least start has the most room, and
+the server says how much. Resources and huts, placed after, change the
+worth of a few tiles, so the common code's own placing afterwards can
+differ from the one it gave here: in one player per continent and two
+or three, which take the most even run of continents in worth, a
+handful of tiles of resources can bring a run of small islands into
+play.
+
+Repair, applied to every world: the shore is set by rank and moved
+until land after lakes meets 'landmass'; erosion never sinks land below
+the shore nor touches a lake; the sea takes as many tiles as the
+deltas build, and no tile whose loss would leave land beside it alone;
+rivers run across their deltas to the sea and change terrain that
+cannot hold them; polar ice obeys 'separatepoles', and no delta
+narrows its strait. One-tile islands, ocean depth, lakes and start
+positions are left to the common code. If the generator cannot run at
+all (out of memory), it falls back to FRACTAL.
+
+
+What a player sees
+------------------
+
+Nothing changes unless 'generator' is set to FIELDS. The setting is
+sent to clients with its value names, so clients of any version list
+it. A server without FIELDS reading settings that name it ignores that
+one value and keeps its own.
+
+
+Left for later
+--------------
+
+- Ranges follow the zero lines of one noise field, not plate edges;
+  where two lines nearly meet a range can thicken.
+- Few river valleys run far into the ranges: the water cuts gaps, but
+  the crest between gaps stands.
+- River share varies with the seed more than with the map's size
+  (seed 21 across topologies and rulesets: 4.6-6.8% of land); it does
+  not fall with size.
+- Mountain streams run straight down range flanks for several
+  tiles: rivers keep the course water took before the valleys were
+  cut.
+- Lakes are decided from the mean rain of the world, before the rain
+  is made: a closed basin in a desert keeps as large a lake as one in
+  wet country. Lakes do not keep a level surface or an outlet river of
+  their own; the river below a lake starts at its shore.
+- Deserts are crossed by valley lines, and their cores are thin, but
+  a large desert stays one region joined around the heads of its
+  valleys (seed 43 at 500x500: over a thousand tiles); and on small
+  maps, whose valleys lie closer together, deserts lose more than on
+  large ones.
+- The wind's strength is not modelled: a wind weak along a boundary
+  between cells casts as strong a rain shadow as any.
+- A 2x2 block of river tiles can form where two long rivers run
+  side by side before they join (up to about one per hundred river
+  tiles on small maps).
+- Land in the frozen zone, flattened by 'flatpoles', is nearly flat,
+  and a river crossing it can run straight.
+- Wildness does nothing but foliage; huts and animals ignore it.
+- The sea's currents are the wind's drift along the shore, which moves
+  sediment. The great gyres and their warm and cold currents along the
+  coasts, which on Earth give mild west coasts far from the equator and
+  deserts beside cold seas, are not modelled: coasts neither warm nor
+  cool the land. (Under the trade winds the rain shadow already dries
+  the west coasts.)
+- Waves come only with the wind; swell from distant storms is not
+  modelled, so a lee coast is calm whatever ocean lies beyond it.
+- The sea takes as many tiles as the deltas build, to keep 'landmass',
+  not what its waves alone would take: a world with few rivers keeps
+  its first coasts nearly as they were.
+- Bays are a few tiles at most, and the sea's cuts are scattered over
+  every rough coast of soft rock: a great bight or a long retreating
+  cliff coast is not made. Rock is a field of its own: ranges are hard
+  only where they are high ground, and a volcanic island is no harder
+  than any other.
+- A delta has one channel; distributaries are not drawn, and a delta
+  is one lobe: the many fingers of a bird's foot are not made. A lagoon
+  closed off by a delta becomes a lake, as any small water does, not a
+  salt marsh. A river too small to build three tiles builds nothing, so
+  most small rivers end at the old shore, and so does a river whose
+  mouth faces deep water. Where a rough coast's drift runs along the
+  shore a delta is drawn out along it, a tile or two wide. The sea
+  floor is the elevation field carried below the shore, smooth at the
+  scale of a delta: it sets how far a delta reaches, but does not
+  break its front into lobes. A large delta whose front reaches deep
+  water could split its river and start a second lobe beside the
+  first, as rivers do; on these maps a delta is a few tiles to a dozen,
+  and two channels across it would nearly always run side by side.
+- A floodplain is the river's tile and its low banks, where the stream
+  is flatter than its grade; it is not drawn wider for a larger river,
+  and meanders, levees and backswamps are not made. Sediment reaching a
+  lake builds no land in it: the plain where the river comes in is the
+  whole of a lake's fan.
+- Grassland and plains are told apart by food and shields, which a
+  ruleset sets for play, not for climate: the wetter is declared, not
+  read from the ruleset.
+- No per-field settings (ranges, mesh, roughness) are exposed; a
+  scenario cannot ask for a wetter east or a volcanic world.
+- Start positions use the common code; it does not prefer river
+  valleys or coasts the fields have made. With 'startpos' SINGLE or
+  2or3 about one world in five gives a start room for one city: the
+  common code's last placing, made after resources, can pick other
+  continents than the one it gave when asked.
+- The constants have not been measured against play.

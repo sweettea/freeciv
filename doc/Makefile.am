@@ -23,6 +23,7 @@ docs =				\
 	README.fcdb		\
 	README.governor		\
 	README.graphics		\
+	README.mapgen-fields	\
 	README.modpack_installer	\
 	README.msys2		\
 	README.nations		\
