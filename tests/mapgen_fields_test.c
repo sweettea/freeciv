@@ -42,6 +42,103 @@ static int failures = 0;
 
 #define CLOSE(a, b) (fabs((double) (a) - (double) (b)) < 1e-4)
 
+/* A row of tiles, each joined to the next by the west (3) and east (4)
+ * slots of the neighbour table. */
+static void make_row(int *adj, int n)
+{
+  int i, d;
+
+  for (i = 0; i < n; i++) {
+    for (d = 0; d < FIELDS_DIRS; d++) {
+      adj[i * FIELDS_DIRS + d] = -1;
+    }
+    adj[i * FIELDS_DIRS + 3] = i > 0 ? i - 1 : -1;
+    adj[i * FIELDS_DIRS + 4] = i < n - 1 ? i + 1 : -1;
+  }
+}
+
+/**********************************************************************//**
+  Ranks spread evenly over [0, 1], ties in index order, masks respected.
+**************************************************************************/
+static void test_rank(void)
+{
+  float in[4] = { 3.0, 1.0, 2.0, 1.0 };
+  float out[4] = { -1.0, -1.0, -1.0, -1.0 };
+  bool mask[4] = { TRUE, FALSE, TRUE, TRUE };
+
+  CHECK(fields_rank(in, nullptr, 4, out));
+  CHECK(CLOSE(out[0], 1.0));
+  CHECK(CLOSE(out[1], 0.0));            /* Equal to tile 3; lower index */
+  CHECK(CLOSE(out[2], 2.0 / 3.0));
+  CHECK(CLOSE(out[3], 1.0 / 3.0));
+
+  out[1] = -1.0;
+  CHECK(fields_rank(in, mask, 4, out));
+  CHECK(CLOSE(out[0], 1.0));
+  CHECK(CLOSE(out[1], -1.0));           /* Outside the mask: untouched */
+  CHECK(CLOSE(out[2], 0.5));
+  CHECK(CLOSE(out[3], 0.0));
+
+  CHECK(fields_rank(in, nullptr, 1, out));
+  CHECK(CLOSE(out[0], 0.5));
+}
+
+/**********************************************************************//**
+  Ranks by a first key, ties by a second before the index: tiles 1 and 3
+  tie at 0 in the first key and are ordered by the second, against their
+  index; tile 0 stays last whatever its second key. Output may be an
+  input.
+**************************************************************************/
+static void test_rank_by(void)
+{
+  float first[4] = { 2.0, 0.0, 1.0, 0.0 };
+  float second[4] = { -5.0, 0.7, 9.0, 0.2 };
+  float out[4];
+
+  CHECK(fields_rank_by(first, second, nullptr, 4, out));
+  CHECK(CLOSE(out[3], 0.0));            /* Tie, lower second key */
+  CHECK(CLOSE(out[1], 1.0 / 3.0));
+  CHECK(CLOSE(out[2], 2.0 / 3.0));
+  CHECK(CLOSE(out[0], 1.0));            /* First key decides */
+
+  CHECK(fields_rank_by(first, second, nullptr, 4, second));
+  CHECK(CLOSE(second[3], 0.0) && CLOSE(second[0], 1.0));
+}
+
+/**********************************************************************//**
+  Shares by rank, worked by hand: weights 1, 0 and 3 split the ranks
+  at a quarter, the kind of no weight taking none; weights 3 and 1 at
+  three quarters; no weight, no kind.
+**************************************************************************/
+static void test_pick_share(void)
+{
+  int weight[3] = { 1, 0, 3 }, uneven[2] = { 3, 1 }, none[2] = { 0, 0 };
+
+  CHECK(fields_pick_share(0.0, weight, 3) == 0);
+  CHECK(fields_pick_share(0.24, weight, 3) == 0);
+  CHECK(fields_pick_share(0.26, weight, 3) == 2);
+  CHECK(fields_pick_share(1.0, weight, 3) == 2);
+  CHECK(fields_pick_share(0.5, uneven, 2) == 0);
+  CHECK(fields_pick_share(0.76, uneven, 2) == 1);
+  CHECK(fields_pick_share(0.5, none, 2) == -1);
+}
+
+/**********************************************************************//**
+  Mean of the neighbours, missing ones left out.
+**************************************************************************/
+static void test_smooth(void)
+{
+  int adj[3 * FIELDS_DIRS];
+  struct fields_grid grid = { 3, adj };
+  float v[3] = { 0.0, 3.0, 0.0 };
+
+  make_row(adj, 3);
+  CHECK(fields_smooth(&grid, 1, v));
+  CHECK(CLOSE(v[0], 1.5));
+  CHECK(CLOSE(v[1], 1.0));
+  CHECK(CLOSE(v[2], 1.5));
+}
+
 /**********************************************************************//**
   Noise is standardized, repeatable, and has no seam across a wrap.
 **************************************************************************/
@@ -168,13 +265,49 @@ static void test_ridges(void)
 }
 
 /**********************************************************************//**
+  Median of odd and even counts.
+**************************************************************************/
+static void test_median(void)
+{
+  float odd[3] = { 3.0, 1.0, 2.0 };
+  float even[4] = { 4.0, 1.0, 3.0, 2.0 };
+
+  CHECK(CLOSE(fields_median(odd, 3), 2.0));
+  CHECK(CLOSE(fields_median(even, 4), 2.5));
+}
+
+/**********************************************************************//**
+  Distances on a row, capped.
+**************************************************************************/
+static void test_distance(void)
+{
+  int adj[5 * FIELDS_DIRS], dist[5];
+  bool from[5] = { TRUE, FALSE, FALSE, FALSE, FALSE };
+  struct fields_grid grid = { 5, adj };
+
+  make_row(adj, 5);
+  CHECK(fields_distance(&grid, from, 2, dist));
+  CHECK(dist[0] == 0 && dist[1] == 1 && dist[2] == 2 && dist[3] == 3
+        && dist[4] == 3);
+  from[4] = TRUE;
+  CHECK(fields_distance(&grid, from, 5, dist));
+  CHECK(dist[2] == 2 && dist[3] == 1 && dist[4] == 0);
+}
+
+/**********************************************************************//**
   Run all tests; the exit status says whether any failed.
 **************************************************************************/
 int main(void)
 {
+  test_rank();
+  test_rank_by();
+  test_pick_share();
+  test_smooth();
   test_noise();
   test_octaves();
   test_ridges();
+  test_median();
+  test_distance();
 
   if (failures > 0) {
     fprintf(stderr, "%d check(s) failed\n", failures);

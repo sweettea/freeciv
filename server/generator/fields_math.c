@@ -22,6 +22,32 @@
 #include "fields_math.h"
 
 /**********************************************************************//**
+  One smoothing pass: each tile becomes the mean of itself and its
+  neighbours. Missing neighbours (map edge) are left out of the mean
+  rather than counted as zero, so edges keep their level.
+**************************************************************************/
+static void smooth_pass(const int *adj, int n, const float *in, float *out)
+{
+  int i;
+
+  for (i = 0; i < n; i++) {
+    float sum = in[i];
+    int count = 1;
+    int d;
+
+    for (d = 0; d < FIELDS_DIRS; d++) {
+      int j = adj[i * FIELDS_DIRS + d];
+
+      if (j >= 0) {
+        sum += in[j];
+        count++;
+      }
+    }
+    out[i] = sum / count;
+  }
+}
+
+/**********************************************************************//**
   Shift and scale v[] to mean 0 and standard deviation 1. A constant
   array becomes all zeroes.
 **************************************************************************/
@@ -230,4 +256,198 @@ void fields_ridges(const float *noise, int n, float width, float *out)
 
     out[i] = r > 0.0 ? r : 0.0;
   }
+}
+
+/**********************************************************************//**
+  Smooth v[] in place with 'passes' passes of the neighbour mean. Returns
+  FALSE only if memory runs out.
+**************************************************************************/
+bool fields_smooth(const struct fields_grid *grid, int passes, float *v)
+{
+  float *tmp = malloc(sizeof(*tmp) * grid->n);
+  int pass;
+
+  if (tmp == nullptr) {
+    return FALSE;
+  }
+  for (pass = 0; pass < passes; pass++) {
+    smooth_pass(grid->adj, grid->n, v, tmp);
+    memcpy(v, tmp, sizeof(*v) * grid->n);
+  }
+  free(tmp);
+
+  return TRUE;
+}
+
+/**********************************************************************//**
+  Order floats, lowest first.
+**************************************************************************/
+static int float_cmp(const void *a, const void *b)
+{
+  float fa = *(const float *) a, fb = *(const float *) b;
+
+  return fa < fb ? -1 : fa > fb ? 1 : 0;
+}
+
+/**********************************************************************//**
+  The median of v[0 .. n - 1], n > 0: the middle value, or the mean of
+  the two middle ones. Sorts v in place.
+**************************************************************************/
+float fields_median(float *v, int n)
+{
+  qsort(v, n, sizeof(*v), float_cmp);
+
+  return n % 2 == 1 ? v[n / 2] : (v[n / 2 - 1] + v[n / 2]) / 2.0;
+}
+
+struct ranked {
+  float value;
+  float second;
+  int index;
+};
+
+/**********************************************************************//**
+  Order by value, then by the second key, then by index, so equal values
+  rank the same way on every platform.
+**************************************************************************/
+static int ranked_cmp(const void *a, const void *b)
+{
+  const struct ranked *ra = a, *rb = b;
+
+  if (ra->value != rb->value) {
+    return ra->value < rb->value ? -1 : 1;
+  }
+  if (ra->second != rb->second) {
+    return ra->second < rb->second ? -1 : 1;
+  }
+
+  return ra->index - rb->index;
+}
+
+/**********************************************************************//**
+  Rank by 'first', ties by 'second' (if given), then by index; see
+  fields_rank().
+**************************************************************************/
+static bool rank_keys(const float *first, const float *second,
+                      const bool *mask, int n, float *out)
+{
+  struct ranked *r = malloc(sizeof(*r) * (n > 0 ? n : 1));
+  int count = 0, i;
+
+  if (r == nullptr) {
+    return FALSE;
+  }
+
+  for (i = 0; i < n; i++) {
+    if (mask == nullptr || mask[i]) {
+      r[count].value = first[i];
+      r[count].second = second != nullptr ? second[i] : 0.0;
+      r[count].index = i;
+      count++;
+    }
+  }
+  qsort(r, count, sizeof(*r), ranked_cmp);
+  for (i = 0; i < count; i++) {
+    out[r[i].index] = count > 1 ? (float) i / (count - 1) : 0.5;
+  }
+  free(r);
+
+  return TRUE;
+}
+
+/**********************************************************************//**
+  Replace values by their rank, spread evenly over [0, 1]: the lowest
+  tile gets 0, the highest 1. Only tiles with mask[i] set take part
+  (all tiles if mask is nullptr); the others keep their 'out' value. A
+  single tile gets 0.5.
+
+  A ranked field has a known distribution, so "the highest 30% of the
+  land" is simply "rank above 0.7", whatever the noise looked like.
+  'in' and 'out' may be the same array. Returns FALSE only if memory
+  runs out.
+**************************************************************************/
+bool fields_rank(const float *in, const bool *mask, int n, float *out)
+{
+  return rank_keys(in, nullptr, mask, n, out);
+}
+
+/**********************************************************************//**
+  As fields_rank(), but tiles equal in 'first' are ordered by 'second'
+  before their index: where the first key leaves many tiles alike (say,
+  all land a feature never reached), the second still ranks them by
+  something of the world, not by where they lie in the table. 'out' may
+  be either input.
+**************************************************************************/
+bool fields_rank_by(const float *first, const float *second,
+                    const bool *mask, int n, float *out)
+{
+  return rank_keys(first, second, mask, n, out);
+}
+
+/**********************************************************************//**
+  Which of 'count' kinds a tile of rank 'rank' (0..1) takes, when the
+  kinds share the ranked tiles in proportion to weight[], the first kind
+  the lowest ranks: kind k takes the ranks from the sum of the weights
+  before it to the sum up to it, over the sum of all. So a ranked field
+  is split into shares by weight, and a kind of no weight takes none.
+  Returns -1 if no kind has weight.
+**************************************************************************/
+int fields_pick_share(float rank, const int *weight, int count)
+{
+  int total = 0, sum = 0, k, last = -1;
+
+  for (k = 0; k < count; k++) {
+    total += weight[k] > 0 ? weight[k] : 0;
+  }
+  for (k = 0; k < count; k++) {
+    if (weight[k] <= 0) {
+      continue;
+    }
+    sum += weight[k];
+    last = k;
+    if (rank * total < sum) {
+      return k;
+    }
+  }
+
+  return last;
+}
+
+/**********************************************************************//**
+  Steps over 'grid' from each tile to the nearest tile with from[i] set:
+  0 on those, up to 'most'; tiles farther than 'most' (or cut off) get
+  most + 1. Returns FALSE only if memory runs out.
+**************************************************************************/
+bool fields_distance(const struct fields_grid *grid, const bool *from,
+                     int most, int *dist)
+{
+  int *queue = malloc(sizeof(*queue) * (grid->n > 0 ? grid->n : 1));
+  int head = 0, tail = 0, i, d;
+
+  if (queue == nullptr) {
+    return FALSE;
+  }
+  for (i = 0; i < grid->n; i++) {
+    dist[i] = from[i] ? 0 : most + 1;
+    if (from[i]) {
+      queue[tail++] = i;
+    }
+  }
+  while (head < tail) {
+    i = queue[head++];
+    if (dist[i] >= most) {
+      continue;
+    }
+    for (d = 0; d < FIELDS_DIRS; d++) {
+      int j = grid->adj[i * FIELDS_DIRS + d];
+
+      if (j >= 0 && dist[j] > dist[i] + 1) {
+        dist[j] = dist[i] + 1;
+        queue[tail++] = j;
+      }
+    }
+  }
+  free(queue);
+
+  return TRUE;
 }

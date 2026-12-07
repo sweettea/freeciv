@@ -24,6 +24,18 @@
 /* utility */
 #include "support.h"            /* bool type */
 
+/* Slots per tile in a neighbour table: the eight map directions. A
+ * topology that has fewer (hex) leaves the unused slots at -1. */
+#define FIELDS_DIRS 8
+
+/* A map as a neighbour table: adj[i * FIELDS_DIRS + d] is the tile one
+ * step from tile i in direction d, or -1 if there is none (map edge or
+ * unused direction). */
+struct fields_grid {
+  int n;
+  const int *adj;
+};
+
 /* A map as positions on a plane, in tile steps: tile i is at (x[i],
  * y[i]), with 0 <= x < width and 0 <= y < height. A wrapping axis
  * joins at its extent. */
@@ -42,5 +54,14 @@ int fields_octaves(float extent, float feature, float roughness,
 bool fields_noise(const struct fields_plane *plane, const float *white,
                   int octaves, const float *weights, float *out);
 void fields_ridges(const float *noise, int n, float width, float *out);
+bool fields_smooth(const struct fields_grid *grid, int passes,
+                   float *v);
+float fields_median(float *v, int n);
+bool fields_rank(const float *in, const bool *mask, int n, float *out);
+bool fields_rank_by(const float *first, const float *second,
+                    const bool *mask, int n, float *out);
+int fields_pick_share(float rank, const int *weight, int count);
+bool fields_distance(const struct fields_grid *grid, const bool *from,
+                     int most, int *dist);
 
 #endif /* FC__FIELDS_MATH_H */
