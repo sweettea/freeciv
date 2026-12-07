@@ -855,6 +855,148 @@ bool fields_wander(const float *filled, const int *card, const int *order,
 }
 
 /**********************************************************************//**
+  Whether 'from' drains through 'to' along down[].
+**************************************************************************/
+static bool drains_through(const int *down, int from, int to)
+{
+  for (; from >= 0; from = down[from]) {
+    if (from == to) {
+      return TRUE;
+    }
+  }
+
+  return FALSE;
+}
+
+/**********************************************************************//**
+  Whether tiles a and b are one step apart in 'card'.
+**************************************************************************/
+static bool borders(const int *card, int a, int b)
+{
+  int d;
+
+  for (d = 0; d < FIELDS_DIRS; d++) {
+    if (card[a * FIELDS_DIRS + d] == b) {
+      return TRUE;
+    }
+  }
+
+  return FALSE;
+}
+
+/**********************************************************************//**
+  Keep rivers apart: two rivers do not run side by side. Where four
+  river tiles (river[i] set) stand in a square of 'card' steps, the
+  head of the smallest river among them (a river tile no other river
+  tile drains into, through down[]) stops being river, and so on until
+  no such square is left: the smaller river starts below the point
+  where the two part. Only heads are taken, so every river tile left
+  still drains into a river, a lake or the sea. Where no tile of the
+  square is a head, one river doubles back on itself around a rise: a
+  tile of the square that drains through another it borders flows into
+  it directly, cutting off the bend (down[] is rewritten), and the
+  tiles cut off, no longer fed, are taken as heads. Returns the number
+  of tiles taken, or -1 if memory runs out.
+**************************************************************************/
+int fields_space_rivers(const int *card, int n, int *down,
+                        const float *flow, bool *river)
+{
+  int *up = calloc(n > 0 ? n : 1, sizeof(*up));
+  int i, taken = 0;
+  bool changed = TRUE;
+
+  if (up == nullptr) {
+    return -1;
+  }
+  for (i = 0; i < n; i++) {
+    if (river[i] && down[i] >= 0) {
+      up[down[i]]++;
+    }
+  }
+
+  while (changed) {
+    changed = FALSE;
+    for (i = 0; i < n; i++) {
+      int d1, d2;
+
+      if (!river[i]) {
+        continue;
+      }
+      /* Squares i, a, c, b: a and b two neighbours of i, c a neighbour
+       * of both other than i. */
+      for (d1 = 0; d1 < FIELDS_DIRS && river[i]; d1++) {
+        int a_ = card[i * FIELDS_DIRS + d1];
+
+        for (d2 = d1 + 1; a_ >= 0 && river[a_] && d2 < FIELDS_DIRS
+                          && river[i]; d2++) {
+          int b_ = card[i * FIELDS_DIRS + d2], e1;
+
+          if (b_ < 0 || !river[b_]) {
+            continue;
+          }
+          for (e1 = 0; e1 < FIELDS_DIRS; e1++) {
+            int c_ = card[a_ * FIELDS_DIRS + e1], e2, sq[4], k, head = -1;
+            bool shared = FALSE;
+
+            if (c_ < 0 || c_ == i || !river[c_]) {
+              continue;
+            }
+            for (e2 = 0; e2 < FIELDS_DIRS; e2++) {
+              shared = shared || card[b_ * FIELDS_DIRS + e2] == c_;
+            }
+            if (!shared) {
+              continue;
+            }
+            sq[0] = i;
+            sq[1] = a_;
+            sq[2] = b_;
+            sq[3] = c_;
+            for (k = 0; k < 4; k++) {
+              if (up[sq[k]] == 0
+                  && (head < 0 || flow[sq[k]] < flow[head])) {
+                head = sq[k];
+              }
+            }
+            if (head >= 0) {
+              river[head] = FALSE;
+              if (down[head] >= 0 && up[down[head]] > 0) {
+                up[down[head]]--;
+              }
+              taken++;
+              changed = TRUE;
+              break;
+            }
+            for (k = 0; k < 4 && head < 0; k++) {
+              int m;
+
+              for (m = 0; m < 4 && head < 0; m++) {
+                int f = sq[k], t = sq[m];
+
+                if (f == t || down[f] == t || !borders(card, f, t)
+                    || !drains_through(down, f, t)) {
+                  continue;
+                }
+                up[down[f]]--;
+                down[f] = t;
+                up[t]++;
+                head = f;           /* Something was done */
+              }
+            }
+            if (head >= 0) {
+              changed = TRUE;
+              break;
+            }
+          }
+        }
+      }
+    }
+  }
+  free(up);
+
+  return taken;
+}
+
+/**********************************************************************//**
   The share of each reached tile's rain that runs off, applied to rain[]
   in place: from 'flat' at rank 0 to all of it at rank 1, in proportion
   to rank[i] (0..1). Tiles not in order[] are left alone.

@@ -84,6 +84,8 @@ bool fields_flow(const float *height, const bool *water, const int *card,
                  int n, float *filled, int *down, int *order, int *count);
 bool fields_wander(const float *filled, const int *card, const int *order,
                    int count, int n, const float *dither, int *down);
+int fields_space_rivers(const int *card, int n, int *down,
+                        const float *flow, bool *river);
 void fields_runoff(const float *rank, const int *order, int count,
                    float flat, float *rain);
 void fields_accumulate(const int *down, const int *order, int count,

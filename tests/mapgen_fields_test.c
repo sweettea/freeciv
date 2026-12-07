@@ -787,6 +787,52 @@ static void test_distance(void)
 }
 
 /**********************************************************************//**
+  Rivers kept apart, worked by hand. Two rivers side by side on a 2x3
+  grid: the smaller is taken from its head until no square is left.
+  One river doubling back around a 2x2 square fed from a fifth tile:
+  the bend is cut off and the tile cut off taken.
+**************************************************************************/
+static void test_space_rivers(void)
+{
+  int card[6 * FIELDS_DIRS], down[6] = { 2, 3, 4, 5, -1, -1 };
+  float flow[6] = { 1.0, 0.5, 2.0, 1.0, 3.0, 1.5 };
+  bool river[6] = { TRUE, TRUE, TRUE, TRUE, TRUE, TRUE };
+  int i;
+
+  for (i = 0; i < 6; i++) {
+    int x = i % 2, y = i / 2, d;
+
+    for (d = 0; d < FIELDS_DIRS; d++) {
+      card[i * FIELDS_DIRS + d] = -1;
+    }
+    card[i * FIELDS_DIRS + 1] = y > 0 ? i - 2 : -1;
+    card[i * FIELDS_DIRS + 3] = x > 0 ? i - 1 : -1;
+    card[i * FIELDS_DIRS + 4] = x < 1 ? i + 1 : -1;
+    card[i * FIELDS_DIRS + 6] = y < 2 ? i + 2 : -1;
+  }
+  CHECK(fields_space_rivers(card, 6, down, flow, river) == 2);
+  CHECK(river[0] && river[2] && river[4] && river[5]);
+  CHECK(!river[1] && !river[3]);
+
+  /* 4 -> 0 -> 1 -> 3 -> 2 -> water, tile 4 north of tile 0. */
+  {
+    int card2[5 * FIELDS_DIRS], down2[5] = { 1, 3, -1, 2, 0 };
+    float flow2[5] = { 2.0, 3.0, 5.0, 4.0, 1.0 };
+    bool river2[5] = { TRUE, TRUE, TRUE, TRUE, TRUE };
+
+    make_square(card2);
+    for (i = 4 * FIELDS_DIRS; i < 5 * FIELDS_DIRS; i++) {
+      card2[i] = -1;
+    }
+    card2[0 * FIELDS_DIRS + 1] = 4;
+    card2[4 * FIELDS_DIRS + 6] = 0;
+    CHECK(fields_space_rivers(card2, 5, down2, flow2, river2) == 1);
+    CHECK(down2[0] == 2 && !river2[1]);
+    CHECK(river2[0] && river2[2] && river2[3] && river2[4]);
+  }
+}
+
+/**********************************************************************//**
   Run all tests; the exit status says whether any failed.
 **************************************************************************/
 int main(void)
@@ -810,6 +856,7 @@ int main(void)
   test_erode();
   test_grade();
   test_wander();
+  test_space_rivers();
   test_median();
   test_distance();
 
