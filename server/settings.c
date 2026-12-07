@@ -309,6 +309,7 @@ static const struct sset_val_name *generator_name(int generator)
   NAME_CASE(MAPGEN_ISLAND, "ISLAND", N_("Island-based"));
   NAME_CASE(MAPGEN_FAIR, "FAIR", N_("Fair islands"));
   NAME_CASE(MAPGEN_FRACTURE, "FRACTURE", N_("Fracture map"));
+  NAME_CASE(MAPGEN_FIELDS, "FIELDS", N_("Layered fields"));
   }
 
   return nullptr;
@@ -1654,6 +1655,13 @@ static struct setting settings[] = {
               "- \"Fracture map\" (FRACTURE): generates maps from a fracture "
               "pattern. Tends to place hills and mountains along the edges "
               "of the continents.\n"
+              "- \"Layered fields\" (FIELDS): builds the world from "
+              "separate fields of elevation, temperature, rainfall, "
+              "drainage, volcanism and wildness, and chooses each tile's "
+              "terrain from all of them. Rivers run downhill from wet "
+              "high ground to the sea, and high ground casts rain "
+              "shadows. By default, start positions are allocated "
+              "depending on the size of continents.\n"
               "If the requested generator is incompatible with other server "
               "settings, the server may fall back to another generator."),
            nullptr, generator_validate, nullptr, generator_name,

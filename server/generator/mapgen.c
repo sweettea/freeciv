@@ -37,6 +37,7 @@
 #include "road.h"
 
 /* server/generator */
+#include "fields_map.h"
 #include "fracture_map.h"
 #include "height_map.h"
 #include "mapgen_topology.h"
@@ -1403,6 +1404,11 @@ bool map_fractal_generate(bool autosize, struct unit_type *initial_unit)
       island_terrain_free();
     }
 
+    if (MAPGEN_FIELDS == wld.map.server.generator
+        && !make_fields_map()) {
+      wld.map.server.generator = MAPGEN_FRACTAL;
+    }
+
     if (MAPGEN_FRACTAL == wld.map.server.generator) {
       make_pseudofractal1_hmap(1 +
                                ((MAPSTARTPOS_DEFAULT == wld.map.server.startpos
@@ -1479,6 +1485,7 @@ bool map_fractal_generate(bool autosize, struct unit_type *initial_unit)
     case MAPGEN_SCENARIO:
     case MAPGEN_RANDOM:
     case MAPGEN_FRACTURE:
+    case MAPGEN_FIELDS:
       mode = wld.map.server.startpos;
       break;
     case MAPGEN_FRACTAL:

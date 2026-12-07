@@ -49,7 +49,8 @@ enum map_generator {
   MAPGEN_FRACTAL,
   MAPGEN_ISLAND,
   MAPGEN_FAIR,
-  MAPGEN_FRACTURE
+  MAPGEN_FRACTURE,
+  MAPGEN_FIELDS
 };
 
 enum map_startpos {
