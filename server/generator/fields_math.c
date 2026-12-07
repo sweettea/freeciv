@@ -414,6 +414,188 @@ int fields_pick_share(float rank, const int *weight, int count)
 }
 
 /**********************************************************************//**
+  Difference of two positions along an axis of the given extent, taking
+  the short way round if the axis wraps.
+**************************************************************************/
+static float axis_delta(float d, float extent, bool wrap)
+{
+  if (wrap && d > extent / 2) {
+    return d - extent;
+  }
+  if (wrap && d < -extent / 2) {
+    return d + extent;
+  }
+
+  return d;
+}
+
+/**********************************************************************//**
+  The tile the wind comes from into each tile, for fields_rain_shadow().
+
+  (wind_x[i], wind_y[i]) is the way the air moves at tile i, on the
+  plane. Of the neighbours in adj[] the two closest in angle to where it
+  comes from are taken, and one is chosen with a chance that falls
+  linearly with its angle from the wind (dither[i], in [0, 1), decides):
+  a path followed back from tile to tile then keeps the wind's direction
+  on average instead of the eight directions of the neighbour table. A
+  tile with no wind, or no neighbour within 90 degrees upwind, gets -1.
+**************************************************************************/
+void fields_upwind(const struct fields_plane *plane, const int *adj,
+                   const float *wind_x, const float *wind_y,
+                   const float *dither, int *upwind)
+{
+  int i, d;
+
+  for (i = 0; i < plane->n; i++) {
+    float ax = -wind_x[i], ay = -wind_y[i];
+    float len = sqrt(ax * ax + ay * ay);
+    float best[2] = { 0.0, 0.0 };       /* Cosines of the two closest */
+    int pick[2] = { -1, -1 };
+
+    upwind[i] = -1;
+    if (len <= 0.0) {
+      continue;
+    }
+    for (d = 0; d < FIELDS_DIRS; d++) {
+      int j = adj[i * FIELDS_DIRS + d];
+      float dx, dy, c;
+
+      if (j < 0) {
+        continue;
+      }
+      dx = axis_delta(plane->x[j] - plane->x[i], plane->width,
+                      plane->wrap_x);
+      dy = axis_delta(plane->y[j] - plane->y[i], plane->height,
+                      plane->wrap_y);
+      c = (ax * dx + ay * dy) / (len * sqrt(dx * dx + dy * dy));
+      if (c > best[0] || pick[0] < 0) {
+        best[1] = best[0];
+        pick[1] = pick[0];
+        best[0] = c;
+        pick[0] = j;
+      } else if (c > best[1] || pick[1] < 0) {
+        best[1] = c;
+        pick[1] = j;
+      }
+    }
+    if (pick[0] < 0 || best[0] <= 0.0) {
+      continue;
+    }
+    upwind[i] = pick[0];
+    if (pick[1] >= 0 && best[1] > 0.0) {
+      float t0 = acos(best[0] < 1.0 ? best[0] : 1.0);
+      float t1 = acos(best[1] < 1.0 ? best[1] : 1.0);
+
+      if (t0 + t1 > 0.0 && dither[i] >= t1 / (t0 + t1)) {
+        upwind[i] = pick[1];
+      }
+    }
+  }
+}
+
+/**********************************************************************//**
+  Turn each wind (wind_x[i], wind_y[i]) toward the x axis so that it
+  blows no more than 'limit' radians (0 < limit < pi / 2) off it, with
+  its strength and the signs of both components kept: an angle a off the
+  axis becomes limit * tanh(a / limit), so a wind nearly along the axis
+  is hardly turned, and one across it is turned to just under the limit
+  rather than all to the limit itself. A wind with no x component blows
+  toward +x. A calm (zero) wind stays calm.
+**************************************************************************/
+void fields_wind_limit(float *wind_x, float *wind_y, int n, float limit)
+{
+  int i;
+
+  for (i = 0; i < n; i++) {
+    float len = sqrt(wind_x[i] * wind_x[i] + wind_y[i] * wind_y[i]);
+    float a;
+
+    if (len <= 0.0) {
+      continue;
+    }
+    a = limit * tanh(atan2(fabs(wind_y[i]), fabs(wind_x[i])) / limit);
+    wind_x[i] = (wind_x[i] < 0.0 ? -len : len) * cos(a);
+    wind_y[i] = (wind_y[i] < 0.0 ? -len : len) * sin(a);
+  }
+}
+
+/**********************************************************************//**
+  Rainfall from moisture carried by the wind, with rain shadows.
+
+  upwind[i] is the tile the wind comes from into tile i, or -1. For
+  each land tile the wind's path is followed back until water (air
+  starts saturated, moisture 1) or for params->reach tiles (air starts
+  at params->inland, the moisture of air long over land). Walking
+  forward again, over each land tile the air moves params->mixing of
+  the way toward params->inland: sea air dries, and air dried by a range
+  takes up water again from the land, so drying levels off instead of
+  running on across a wide continent. On every rise in 'height' it
+  also loses params->shadow per unit of rise: what rises rains out on
+  the windward slope and is missing behind it, for a few tiles. The rain of
+  a tile is the moisture that reaches it, raised by params->orographic
+  per unit of its own rise. Water tiles get 1.
+
+  'height' is land height above the shore (0 on water), so the
+  parameters do not depend on how much of the map is land. Paths that
+  wrap round the world end at params->reach, so the walk always ends.
+  Returns FALSE only if memory runs out.
+**************************************************************************/
+bool fields_rain_shadow(const float *height, const bool *water,
+                        const int *upwind, int n,
+                        const struct fields_rain_params *params,
+                        float *rain)
+{
+  int *path = malloc(sizeof(*path) * (params->reach + 1));
+  int i;
+
+  if (path == nullptr) {
+    return FALSE;
+  }
+
+  for (i = 0; i < n; i++) {
+    float moisture = params->inland;
+    int len = 0, j = i, k;
+
+    if (water[i]) {
+      rain[i] = 1.0;
+      continue;
+    }
+
+    /* Back along the wind to water, or as far as the reach. */
+    path[len++] = i;
+    while (len <= params->reach && (j = upwind[j]) >= 0) {
+      if (water[j]) {
+        moisture = 1.0;
+        break;
+      }
+      path[len++] = j;
+    }
+
+    /* Forward with the wind to tile i. A rise is counted only from
+     * land, so the step off the sea is not a rise. */
+    for (k = len - 1; k >= 0; k--) {
+      float rise = 0.0;
+
+      if (k + 1 < len) {
+        rise = height[path[k]] - height[path[k + 1]];
+        rise = rise > 0.0 ? rise : 0.0;
+      }
+      if (k == 0) {
+        rain[i] = moisture * (1.0 + params->orographic * rise);
+      } else {
+        float keep = 1.0 - params->shadow * rise;
+
+        moisture += (params->inland - moisture) * params->mixing;
+        moisture *= keep > 0.0 ? keep : 0.0;
+      }
+    }
+  }
+  free(path);
+
+  return TRUE;
+}
+
+/**********************************************************************//**
   Steps over 'grid' from each tile to the nearest tile with from[i] set:
   0 on those, up to 'most'; tiles farther than 'most' (or cut off) get
   most + 1. Returns FALSE only if memory runs out.

@@ -80,6 +80,14 @@ static const struct field_shape continent_shape = { 128, 0.5, 0.5 };
 /* Temperature noise: broad, gentle departures from the latitude rule. */
 static const struct field_shape temperature_shape = { 32, 0.5, 0.5 };
 
+/* Rainfall: weather systems a dozen or two tiles across. */
+static const struct field_shape rainfall_shape = { 16, 0.5, 0.5 };
+
+/* Drainage and wildness: regions smaller than a landmass, so one
+ * landmass holds several kinds of country. */
+static const struct field_shape drainage_shape = { 8, 0.6, 0.5 };
+static const struct field_shape wildness_shape = { 8, 0.6, 0.5 };
+
 /* Volcanism: small, scattered hot spots. */
 static const struct field_shape volcanism_shape = { 4, 0.7, 0.5 };
 
@@ -127,6 +135,52 @@ static const struct field_shape reach_shape = { 32, 0.5, 0.5 };
 /* How far 'wetness' moves rainfall: from 0 to 100 it shifts the ranked
  * rainfall of every tile by this much in all, centred on 50. */
 #define FIELDS_WETNESS_SHIFT 0.5
+
+/* Earth's circulation cells meet at 30 and 60 degrees of latitude:
+ * between the equator and 30 the wind blows from the east (trade
+ * winds), between 30 and 60 from the west, beyond 60 from the east. As
+ * colatitudes: */
+#define FIELDS_TRADE_WIND_COLAT (MAX_COLATITUDE * 2 / 3)
+#define FIELDS_POLAR_WIND_COLAT (MAX_COLATITUDE / 3)
+
+/* The prevailing wind turns over this many colatitude units (10
+ * degrees) to either side of a boundary between cells, rather than
+ * flipping from one row to the next. */
+#define FIELDS_WIND_SHIFT (MAX_COLATITUDE / 9)
+
+/* Weather turns the wind: two noise fields, one per direction on the
+ * plane, each with this deviation relative to the prevailing wind, so
+ * that air crosses the land along winding paths and not along rows. */
+static const struct field_shape wind_shape = { 32, 0.5, 0.5 };
+#define FIELDS_WIND_TURN 0.5
+
+/* However the weather turns it, the wind keeps within this angle of
+ * east-west (fields_wind_limit()). Where the prevailing wind passes
+ * through zero, along the boundaries between cells, the noise alone
+ * would set its direction and it would blow north or south outright;
+ * limited, it blows weakly east or west at a slant, and its rain
+ * shadows lie offset at a slant rather than along a meridian. */
+#define FIELDS_WIND_LIMIT (M_PI / 6.0)
+
+/* How wind carries moisture inland (see fields_rain_shadow()): it looks
+ * 32 tiles upwind for the sea; air long over land holds half the
+ * moisture of sea air, and over each land tile air moves 8% of the way
+ * toward that, so sea air dries and air behind a range recovers within
+ * a dozen tiles or so; climbing the whole height of the land in small
+ * steps rains out about 3/4 (1 - e^-1.4) of what it holds, falling on
+ * the windward slope. */
+static const struct fields_rain_params rain_params = {
+  .reach = 32, .inland = 0.5, .mixing = 0.08,
+  .shadow = 1.4, .orographic = 3.0
+};
+
+/* Passes of smoothing over the rain shadow, so that neighbouring rows
+ * of wind, each followed on its own, blend into one weather. */
+#define FIELDS_SHADOW_BLEND 2
+
+/* Share of rainfall that comes from the wind and the rain shadow; the
+ * rest comes from the rainfall noise field. */
+#define FIELDS_SHADOW_WEIGHT 0.5
 
 /* Dry country (desert, or tundra in the cold) is where the rain falls
  * short of what the land's warmth evaporates. Warmth is 0 on the cold
@@ -211,6 +265,7 @@ struct fields_world {
   struct fields_plane plane;
   float extent;          /* Longer side of the plane */
   float scale;           /* Of feature sizes, by feature_scale() */
+  struct fields_rain_params weather; /* rain_params at that scale */
   float *elev;           /* Elevation, ranked over the map: 0..1 */
   float sea;             /* Elevation of the shore */
   bool *water;
@@ -227,6 +282,10 @@ struct fields_world {
   int *down;             /* Where the tile's water goes, or -1 */
   int *order;            /* Land reached by the flood, sea-most first */
   int reached;           /* Length of order[] */
+  float *rain;           /* Rainfall, ranked over the land, then shifted
+                          * by 'wetness' */
+  float *drain;          /* Drainage, ranked over the land */
+  float *wild;           /* Wildness, ranked over the land */
   float *work;           /* Scratch */
   float *white;          /* White noise for the deepest field */
   int max_octaves;
@@ -294,6 +353,9 @@ static void world_init(struct fields_world *w)
   w->raw = fc_malloc(sizeof(*w->raw) * w->n);
   w->temp = fc_malloc(sizeof(*w->temp) * w->n);
   w->warmth = fc_malloc(sizeof(*w->warmth) * w->n);
+  w->rain = fc_malloc(sizeof(*w->rain) * w->n);
+  w->drain = fc_malloc(sizeof(*w->drain) * w->n);
+  w->wild = fc_malloc(sizeof(*w->wild) * w->n);
   w->work = fc_malloc(sizeof(*w->work) * w->n);
 
   whole_map_iterate(&(wld.map), ptile) {
@@ -336,6 +398,13 @@ static void world_init(struct fields_world *w)
   w->extent = MAX(w->plane.width, w->plane.height);
   w->scale = feature_scale(w->extent);
 
+  /* The wind's lengths (how far it looks for the sea, how soon air
+   * recovers behind a range) are lengths in the weather, which shrinks
+   * with the features. */
+  w->weather = rain_params;
+  w->weather.reach = MAX(1, (int) (rain_params.reach * w->scale + 0.5));
+  w->weather.mixing = MIN(1.0, rain_params.mixing / w->scale);
+
   w->max_octaves = fields_octaves(w->extent, 2, 0.5, 0.5,
                                   FIELDS_MAX_OCTAVES, weights);
   w->white = fc_malloc(sizeof(*w->white) * w->n * w->max_octaves);
@@ -361,6 +430,9 @@ static void world_free(struct fields_world *w)
   free(w->raw);
   free(w->temp);
   free(w->warmth);
+  free(w->rain);
+  free(w->drain);
+  free(w->wild);
   free(w->work);
   free(w->white);
 }
@@ -640,6 +712,104 @@ static bool make_temperature(struct fields_world *w)
 }
 
 /**********************************************************************//**
+  The prevailing wind at a colatitude, east-west on the plane: +1 from
+  the west, -1 from the east, turning smoothly across the boundaries
+  between cells.
+**************************************************************************/
+static float prevailing_wind(int colat)
+{
+  float polar = CLIP(-1.0, (float) (colat - FIELDS_POLAR_WIND_COLAT)
+                           / FIELDS_WIND_SHIFT, 1.0);
+  float trade = CLIP(-1.0, (float) (FIELDS_TRADE_WIND_COLAT - colat)
+                           / FIELDS_WIND_SHIFT, 1.0);
+
+  return MIN(polar, trade);
+}
+
+/**********************************************************************//**
+  Make the wind's rainfall with its rain shadows (fields_rain_shadow())
+  into 'out', ranked over the land. The wind is the prevailing wind of
+  the latitude turned by noise, kept within FIELDS_WIND_LIMIT of
+  east-west; each tile's upwind neighbour follows it
+  (fields_upwind()). It is laid on the same plane as the noise and uses
+  the map's own neighbour table, so it works on every topology and wrap.
+**************************************************************************/
+static bool make_rain_shadow(struct fields_world *w, const bool *land,
+                             float *out)
+{
+  int *upwind = fc_malloc(sizeof(*upwind) * w->n);
+  float *wind_x = fc_malloc(sizeof(*wind_x) * w->n);
+  float *wind_y = fc_malloc(sizeof(*wind_y) * w->n);
+  bool ok = make_field(w, &wind_shape, wind_x)
+            && make_field(w, &wind_shape, wind_y);
+
+  if (ok) {
+    int i;
+
+    whole_map_iterate(&(wld.map), ptile) {
+      i = tile_index(ptile);
+      wind_x[i] = prevailing_wind(map_colatitude(ptile))
+                  + FIELDS_WIND_TURN * wind_x[i];
+      wind_y[i] *= FIELDS_WIND_TURN;
+    } whole_map_iterate_end;
+    fields_wind_limit(wind_x, wind_y, w->n, FIELDS_WIND_LIMIT);
+
+    /* 'out' holds the dither until the rain is written over it. */
+    for (i = 0; i < w->n; i++) {
+      out[i] = (float) fc_rand(FIELDS_WHITE_STEPS) / FIELDS_WHITE_STEPS;
+    }
+    fields_upwind(&w->plane, w->adj, wind_x, wind_y, out, upwind);
+  }
+
+  ok = ok && fields_rain_shadow(w->height, w->water, upwind, w->n,
+                                &w->weather, out)
+       && fields_smooth(&w->grid, FIELDS_SHADOW_BLEND, out)
+       && fields_rank(out, land, w->n, out);
+  free(upwind);
+  free(wind_x);
+  free(wind_y);
+
+  return ok;
+}
+
+/**********************************************************************//**
+  Make rainfall, drainage and wildness, each ranked over the land so
+  their thresholds mean shares of the land. Rainfall mixes the wind's
+  rain shadows with its own noise; 'wetness' then shifts the rainfall
+  of every tile alike.
+**************************************************************************/
+static bool make_moisture(struct fields_world *w)
+{
+  bool *land = fc_malloc(sizeof(*land) * w->n);
+  float shift = wetness_shift();
+  bool ok;
+  int i;
+
+  for (i = 0; i < w->n; i++) {
+    land[i] = !w->water[i];
+  }
+  ok = make_field(w, &rainfall_shape, w->rain)
+       && fields_rank(w->rain, land, w->n, w->rain)
+       && make_rain_shadow(w, land, w->work);
+  for (i = 0; ok && i < w->n; i++) {
+    w->rain[i] = FIELDS_SHADOW_WEIGHT * w->work[i]
+                 + (1.0 - FIELDS_SHADOW_WEIGHT) * w->rain[i];
+  }
+  ok = ok && fields_rank(w->rain, land, w->n, w->rain)
+       && make_field(w, &drainage_shape, w->drain)
+       && fields_rank(w->drain, land, w->n, w->drain)
+       && make_field(w, &wildness_shape, w->wild)
+       && fields_rank(w->wild, land, w->n, w->wild);
+  free(land);
+
+  for (i = 0; ok && i < w->n; i++) {
+    w->rain[i] += shift;
+  }
+
+  return ok;
+}
+
+/**********************************************************************//**
   Where the ruleset has no frozen ocean, frozen sea becomes polar land.
   'separatepoles' asks that the poles be separate continents, so then
   the ice keeps a strait of open sea from all land, frozen or not, one
@@ -712,7 +882,7 @@ bool make_fields_map(void)
 
   world_init(&w);
   ok = make_elevation(&w) && make_temperature(&w);
-  ok = ok && make_polar_ice(&w);
+  ok = ok && make_polar_ice(&w) && make_moisture(&w);
   if (!ok) {
     log_error("FIELDS generator ran out of memory.");
   }

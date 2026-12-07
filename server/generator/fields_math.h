@@ -28,6 +28,11 @@
  * topology that has fewer (hex) leaves the unused slots at -1. */
 #define FIELDS_DIRS 8
 
+/* Not every math.h defines it. */
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
 /* A map as a neighbour table: adj[i * FIELDS_DIRS + d] is the tile one
  * step from tile i in direction d, or -1 if there is none (map edge or
  * unused direction). */
@@ -47,6 +52,16 @@ struct fields_plane {
   float height;
   bool wrap_x;
   bool wrap_y;
+};
+
+/* How air carries moisture inland in fields_rain_shadow(). */
+struct fields_rain_params {
+  int reach;          /* Upwind tiles examined before giving up on water */
+  float inland;       /* Moisture of air that crossed no water in reach */
+  float mixing;       /* Share by which air over a land tile moves
+                       * toward 'inland' moisture */
+  float shadow;       /* Share lost per unit of rise (rained out) */
+  float orographic;   /* Extra rain per unit of rise on a windward slope */
 };
 
 int fields_octaves(float extent, float feature, float roughness,
@@ -79,5 +94,13 @@ int fields_lakes(const float *height, const float *filled, const int *down,
 bool fields_lake_levels(const int *card, int n, const int *lake,
                         const float *height, const float *filled,
                         float *level);
+void fields_upwind(const struct fields_plane *plane, const int *adj,
+                   const float *wind_x, const float *wind_y,
+                   const float *dither, int *upwind);
+void fields_wind_limit(float *wind_x, float *wind_y, int n, float limit);
+bool fields_rain_shadow(const float *height, const bool *water,
+                        const int *upwind, int n,
+                        const struct fields_rain_params *params,
+                        float *rain);
 
 #endif /* FC__FIELDS_MATH_H */

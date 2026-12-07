@@ -265,6 +265,145 @@ static void test_ridges(void)
 }
 
 /**********************************************************************//**
+  Upwind neighbours on a 3x3 grid wrapping east-west: the closest
+  direction, the dithered choice between two, the wrap, and calm.
+**************************************************************************/
+static void test_upwind(void)
+{
+  enum { N = 9 };
+  float x[N], y[N], wx[N], wy[N], dither[N];
+  struct fields_plane plane = { N, x, y, 3, 3, TRUE, FALSE };
+  int adj[N * FIELDS_DIRS], up[N], i;
+
+  for (i = 0; i < N; i++) {
+    int d = 0, dx, dy;
+
+    x[i] = i % 3;
+    y[i] = i / 3;
+    for (dy = -1; dy <= 1; dy++) {
+      for (dx = -1; dx <= 1; dx++) {
+        int ny = i / 3 + dy;
+
+        if (dx == 0 && dy == 0) {
+          continue;
+        }
+        adj[i * FIELDS_DIRS + d++]
+          = (ny < 0 || ny > 2) ? -1 : ny * 3 + (i % 3 + dx + 3) % 3;
+      }
+    }
+    wx[i] = 1.0;
+    wy[i] = 0.0;
+    dither[i] = 0.99;
+  }
+
+  /* Due east: from the west, whatever the dither; across the wrap. */
+  fields_upwind(&plane, adj, wx, wy, dither, up);
+  CHECK(up[4] == 3);
+  CHECK(up[3] == 5);
+
+  /* Three eighths of the way from west to north-west: north-west
+   * three times in four. */
+  wy[4] = tan(3 * M_PI / 16);
+  dither[4] = 0.74;
+  fields_upwind(&plane, adj, wx, wy, dither, up);
+  CHECK(up[4] == 0);
+  dither[4] = 0.76;
+  fields_upwind(&plane, adj, wx, wy, dither, up);
+  CHECK(up[4] == 3);
+
+  /* A quarter of the way: west three times in four. */
+  wy[4] = tan(M_PI / 16);
+  dither[4] = 0.74;
+  fields_upwind(&plane, adj, wx, wy, dither, up);
+  CHECK(up[4] == 3);
+  dither[4] = 0.76;
+  fields_upwind(&plane, adj, wx, wy, dither, up);
+  CHECK(up[4] == 0);
+
+  /* Calm air has no upwind tile; nor does wind from off the map. */
+  wx[4] = wy[4] = 0.0;
+  wx[1] = 0.0;
+  wy[1] = 1.0;
+  fields_upwind(&plane, adj, wx, wy, dither, up);
+  CHECK(up[4] == -1);
+  CHECK(up[1] == -1);
+}
+
+/**********************************************************************//**
+  Winds turned to within 30 degrees of the x axis, worked by hand: an
+  angle a off the axis becomes 30 * tanh(a / 30) degrees, strength and
+  signs kept.
+**************************************************************************/
+static void test_wind_limit(void)
+{
+  float limit = M_PI / 6.0;
+  float wx[7] = { 1.0, -2.0, 0.0, cos(M_PI / 18.0), -1.0, 0.0, 0.0 };
+  float wy[7] = { 0.0, 0.0, 1.0, -sin(M_PI / 18.0), -1.0, 0.0, -3.0 };
+  float a;
+  int i;
+
+  fields_wind_limit(wx, wy, 7, limit);
+  /* Along the axis: unchanged, either way. */
+  CHECK(CLOSE(wx[0], 1.0) && CLOSE(wy[0], 0.0));
+  CHECK(CLOSE(wx[1], -2.0) && CLOSE(wy[1], 0.0));
+  /* Across it: to 30 tanh(3) = 29.85 degrees, toward +x. */
+  a = limit * tanh(3.0);
+  CHECK(CLOSE(wx[2], cos(a)) && CLOSE(wy[2], sin(a)));
+  /* 10 degrees off: to 30 tanh(1/3) = 9.645 degrees, still southward. */
+  a = limit * tanh(1.0 / 3.0);
+  CHECK(CLOSE(wx[3], cos(a)) && CLOSE(wy[3], -sin(a)));
+  CHECK(fabs(atan2(-wy[3], wx[3]) * 180.0 / M_PI - 9.645) < 0.01);
+  /* 45 degrees off, toward -x and -y: to 27.15 degrees, length kept. */
+  a = limit * tanh(1.5);
+  CHECK(CLOSE(wx[4], -sqrt(2.0) * cos(a))
+        && CLOSE(wy[4], -sqrt(2.0) * sin(a)));
+  /* Calm stays calm. */
+  CHECK(wx[5] == 0.0 && wy[5] == 0.0);
+  /* Straight down: toward +x, length 3, under the limit. */
+  CHECK(wx[6] > 0.0 && wy[6] < 0.0
+        && CLOSE(sqrt(wx[6] * wx[6] + wy[6] * wy[6]), 3.0));
+
+  /* No wind of any direction ends beyond the limit. */
+  for (i = 0; i < 360; i++) {
+    float x = cos(i * M_PI / 180.0), y = sin(i * M_PI / 180.0);
+
+    fields_wind_limit(&x, &y, 1, limit);
+    CHECK(atan2(fabs(y), fabs(x)) < limit);
+  }
+}
+
+/**********************************************************************//**
+  Rain shadow on a row with the wind from the west, worked by hand:
+  water, then land of heights 0, 0, 0.5, 0, 0.
+**************************************************************************/
+static void test_rain_shadow(void)
+{
+  float height[6] = { 0.0, 0.0, 0.0, 0.5, 0.0, 0.0 };
+  bool water[6] = { TRUE, FALSE, FALSE, FALSE, FALSE, FALSE };
+  int upwind[6] = { -1, 0, 1, 2, 3, 4 };
+  struct fields_rain_params p = {
+    .reach = 10, .inland = 0.5, .mixing = 0.1,
+    .shadow = 1.0, .orographic = 2.0
+  };
+  float rain[6];
+
+  CHECK(fields_rain_shadow(height, water, upwind, 6, &p, rain));
+  CHECK(CLOSE(rain[0], 1.0));
+  CHECK(CLOSE(rain[1], 1.0));             /* Straight off the sea */
+  CHECK(CLOSE(rain[2], 0.95));            /* A tenth of the way to 0.5 */
+  CHECK(CLOSE(rain[3], 0.905 * 2.0));     /* Windward: rise 0.5 */
+  CHECK(CLOSE(rain[4], 0.8645 * 0.5));    /* Lee: half rained out */
+  CHECK(CLOSE(rain[5], 0.43225 + 0.1 * (0.5 - 0.43225))); /* Recharge */
+
+  /* No water within reach: the air starts as inland air and stays. */
+  water[0] = FALSE;
+  p.reach = 2;
+  CHECK(fields_rain_shadow(height, water, upwind, 6, &p, rain));
+  CHECK(CLOSE(rain[0], 0.5));
+  CHECK(CLOSE(rain[2], 0.5));
+}
+
+/**********************************************************************//**
   Flow routing on a row (water, then heights 0.3, 0.1, 0.5, 0.2) worked
   by hand, and on a random grid: every reached land tile drains to water
   without a loop, and flow grows downstream.
@@ -523,6 +662,9 @@ int main(void)
   test_noise();
   test_octaves();
   test_ridges();
+  test_upwind();
+  test_wind_limit();
+  test_rain_shadow();
   test_flow();
   test_flow_flat();
   test_lakes();
