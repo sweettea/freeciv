@@ -1672,6 +1672,7 @@ server_lib = static_library('fc_server',
   'server/advisors/autoexplorer.c',
   'server/advisors/autoworkers.c',
   'server/advisors/infracache.c',
+  'server/generator/fields_math.c',
   'server/generator/fracture_map.c',
   'server/generator/height_map.c',
   'server/generator/mapgen.c',
@@ -1759,6 +1760,17 @@ if server_type != 'disabled'
     install: true,
     win_subsystem: 'console'
     )
+
+  # The map generator's arithmetic, tested without the rest of Freeciv.
+  mapgen_fields_test = executable('mapgen_fields_test',
+    'tests/mapgen_fields_test.c',
+    'server/generator/fields_math.c',
+    include_directories: [common_inc,
+                          include_directories('server/generator')],
+    dependencies: [m_dep],
+    build_by_default: false
+    )
+  test('mapgen_fields', mapgen_fields_test)
 
   install_data(
     'lua/database.lua',

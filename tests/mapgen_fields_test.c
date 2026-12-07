@@ -1,0 +1,186 @@
+/***********************************************************************
+ Freeciv - Copyright (C) 2026 - The Freeciv Project
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; either version 2, or (at your option)
+   any later version.
+
+   This program is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+***********************************************************************/
+
+/* Unit test of the FIELDS map generator's arithmetic
+ * (server/generator/fields_math.c) on small hand-made maps. It links
+ * no Freeciv library: the arithmetic must not need one. */
+
+#ifdef HAVE_CONFIG_H
+#include <fc_config.h>
+#endif
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+/* utility */
+#include "log.h"                /* __FC_LINE__ */
+
+/* server/generator */
+#include "fields_math.h"
+
+static int failures = 0;
+
+#define CHECK(cond)                                                      \
+  do {                                                                   \
+    if (!(cond)) {                                                       \
+      fprintf(stderr, "%s:%d: check failed: %s\n",                       \
+              __FILE__, __FC_LINE__, #cond);                             \
+      failures++;                                                        \
+    }                                                                    \
+  } while (FALSE)
+
+#define CLOSE(a, b) (fabs((double) (a) - (double) (b)) < 1e-4)
+
+/**********************************************************************//**
+  Noise is standardized, repeatable, and has no seam across a wrap.
+**************************************************************************/
+static void test_noise(void)
+{
+  enum { W = 64, H = 32, N = W * H + 2, OCT = 4 };
+  static float x[N], y[N], white[N * OCT], a[N], b[N];
+  struct fields_plane plane = { N, x, y, W, H, TRUE, FALSE };
+  float weights[OCT] = { 0.125, 0.25, 0.5, 1.0 };
+  double mean = 0.0, var = 0.0, step = 0.0;
+  int i;
+
+  for (i = 0; i < W * H; i++) {
+    x[i] = i % W;
+    y[i] = i / W;
+  }
+  /* Two probes a hair either side of the seam, on row 10. */
+  x[N - 2] = W - 0.001;
+  x[N - 1] = 0.0;
+  y[N - 2] = y[N - 1] = 10.0;
+  srand(7);
+  for (i = 0; i < N * OCT; i++) {
+    white[i] = (float) rand() / RAND_MAX;
+  }
+
+  CHECK(fields_noise(&plane, white, OCT, weights, a));
+  CHECK(fields_noise(&plane, white, OCT, weights, b));
+  for (i = 0; i < N; i++) {
+    mean += a[i];
+    var += a[i] * a[i];
+    CHECK(a[i] == b[i]);
+  }
+  mean /= N;
+  var = var / N - mean * mean;
+  CHECK(fabs(mean) < 1e-3);
+  CHECK(fabs(var - 1.0) < 1e-3);
+
+  /* Across the seam the field moves no more than between neighbours. */
+  for (i = 0; i < W * H; i++) {
+    if (i % W > 0) {
+      step = fmax(step, fabs(a[i] - a[i - 1]));
+    }
+  }
+  CHECK(fabs(a[N - 2] - a[N - 1]) < 0.01 * step + 1e-3);
+}
+
+/**********************************************************************//**
+  Octaves fit the extent and peak at the feature size, worked by hand.
+**************************************************************************/
+static void test_octaves(void)
+{
+  float w[8];
+
+  float prev[8];
+  int i, k, n, prev_n;
+
+  /* Lattices 2, 4, 8, 16, 32, 64 fit in 100; the feature is octave 3.
+   * The 64 lattice has come in by log2(100) - 6 = 0.644. */
+  CHECK(fields_octaves(100.0, 16.0, 0.5, 0.25, 8, w) == 6);
+  CHECK(CLOSE(w[0], 0.125) && CLOSE(w[1], 0.25) && CLOSE(w[2], 0.5));
+  CHECK(CLOSE(w[3], 1.0));
+  CHECK(CLOSE(w[4], 0.25) && CLOSE(w[5], 0.0625 * (log2(100.0) - 6.0)));
+
+  /* A feature between octaves: 24 tiles is octave 3.585, so octave 3
+   * has 0.5^0.585 = 2/3 and octave 4 0.5^0.415 = 3/4. The 256 lattice
+   * has only just begun to fit. */
+  CHECK(fields_octaves(256.0, 24.0, 0.5, 0.5, 8, w) == 8);
+  CHECK(CLOSE(w[3], 2.0 / 3.0) && CLOSE(w[4], 0.75));
+  CHECK(CLOSE(w[6], 0.1875) && CLOSE(w[7], 0.0));
+
+  /* A map smaller than the feature: the feature is taken as half the
+   * extent, 10 tiles, octave 2.32: weights 1/5, 2/5, 4/5 below, and the
+   * 16 lattice, 0.32 into its fade, beyond. */
+  CHECK(fields_octaves(20.0, 128.0, 0.5, 0.25, 8, w) == 4);
+  CHECK(CLOSE(w[0], 0.2) && CLOSE(w[1], 0.4) && CLOSE(w[2], 0.8));
+  CHECK(CLOSE(w[3], pow(0.25, 4.0 - log2(10.0)) * (log2(20.0) - 4.0)));
+
+  /* A lattice as long as the extent fits, with no weight yet. */
+  CHECK(fields_octaves(64.0, 16.0, 0.5, 0.5, 8, w) == 6);
+  CHECK(CLOSE(w[5], 0.0));
+
+  /* No jump: small steps of extent or feature move every weight a
+   * little, across the sizes where octaves come in or the feature
+   * passes from one octave to the next. */
+  for (k = 0; k < 2; k++) {
+    prev_n = 0;
+    for (i = 0; i < 1200; i++) {
+      float extent = k == 0 ? 20.0 * pow(1.003, i) : 300.0;
+      float feature = k == 0 ? 16.0 : 3.0 * pow(1.003, i);
+      int j;
+
+      n = fields_octaves(extent, feature, 0.6, 0.5, 8, w);
+      for (j = n; j < 8; j++) {
+        w[j] = 0.0;
+      }
+      for (j = 0; i > 0 && j < 8; j++) {
+        CHECK(fabs(w[j] - prev[j]) < 0.03);
+      }
+      for (j = 0; j < 8; j++) {
+        prev[j] = w[j];
+      }
+      CHECK(n >= prev_n);
+      prev_n = n;
+    }
+  }
+
+  /* The cap on octaves holds; a tiny map still has one. */
+  CHECK(fields_octaves(1000.0, 16.0, 0.5, 0.5, 4, w) == 4);
+  CHECK(fields_octaves(1.0, 16.0, 0.5, 0.5, 4, w) == 1);
+  CHECK(CLOSE(w[0], 1.0));
+}
+
+/**********************************************************************//**
+  Ridges peak where the noise crosses zero and vanish at the width.
+**************************************************************************/
+static void test_ridges(void)
+{
+  float v[5] = { 0.0, 0.2, -0.2, 0.4, -1.0 };
+
+  fields_ridges(v, 5, 0.4, v);
+  CHECK(CLOSE(v[0], 1.0));
+  CHECK(CLOSE(v[1], 0.5) && CLOSE(v[2], 0.5));
+  CHECK(CLOSE(v[3], 0.0) && CLOSE(v[4], 0.0));
+}
+
+/**********************************************************************//**
+  Run all tests; the exit status says whether any failed.
+**************************************************************************/
+int main(void)
+{
+  test_noise();
+  test_octaves();
+  test_ridges();
+
+  if (failures > 0) {
+    fprintf(stderr, "%d check(s) failed\n", failures);
+    return EXIT_FAILURE;
+  }
+  printf("all checks passed\n");
+
+  return EXIT_SUCCESS;
+}
