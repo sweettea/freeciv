@@ -69,6 +69,8 @@ int fields_octaves(float extent, float feature, float roughness,
 bool fields_noise(const struct fields_plane *plane, const float *white,
                   int octaves, const float *weights, float *out);
 void fields_ridges(const float *noise, int n, float width, float *out);
+void fields_relief_left(const float *relief, const float *before,
+                        const float *after, int n, float *out);
 bool fields_smooth(const struct fields_grid *grid, int passes,
                    float *v);
 float fields_median(float *v, int n);
@@ -82,6 +84,8 @@ bool fields_flow(const float *height, const bool *water, const int *card,
                  int n, float *filled, int *down, int *order, int *count);
 bool fields_wander(const float *filled, const int *card, const int *order,
                    int count, int n, const float *dither, int *down);
+void fields_runoff(const float *rank, const int *order, int count,
+                   float flat, float *rain);
 void fields_accumulate(const int *down, const int *order, int count,
                        const float *rain, int n, float *flow);
 /* Kinds of lake tile from fields_lakes(). */
@@ -91,9 +95,19 @@ void fields_accumulate(const int *down, const int *order, int count,
 int fields_lakes(const float *height, const float *filled, const int *down,
                  const int *order, int count, int n, float depth,
                  float share, int *lake);
+void fields_base_levels(const int *down, const int *order, int count,
+                        int n, const int *lake, const float *height,
+                        float *base);
 bool fields_lake_levels(const int *card, int n, const int *lake,
                         const float *height, const float *filled,
                         float *level);
+bool fields_erode(float *height, const float *flow, const int *down,
+                  const int *order, int count, int n, float strength,
+                  float river, float lowest, const int *fixed);
+void fields_grade(float *height, const float *flow, const int *down,
+                  const int *order, int count, float slope,
+                  float concavity, float river, float lowest,
+                  const int *fixed);
 void fields_upwind(const struct fields_plane *plane, const int *adj,
                    const float *wind_x, const float *wind_y,
                    const float *dither, int *upwind);

@@ -124,6 +124,28 @@ static void test_pick_share(void)
 }
 
 /**********************************************************************//**
+  Relief left: an uncut crest keeps its relief (tile 0), a half-cut one
+  half (tile 1), a cut below nothing keeps nothing (tile 2); height
+  gained is no gain of relief (tile 3); land with no height before has
+  none (tile 4), nor land the ranges never raised (tile 5).
+**************************************************************************/
+static void test_relief_left(void)
+{
+  float relief[6] = { 0.8, 0.8, 0.8, 0.5, 0.9, 0.0 };
+  float before[6] = { 0.9, 0.6, 0.4, 0.3, 0.0, 0.5 };
+  float after[6] = { 0.9, 0.3, -0.1, 0.6, 0.2, 0.5 };
+  float out[6];
+
+  fields_relief_left(relief, before, after, 6, out);
+  CHECK(CLOSE(out[0], 0.8));
+  CHECK(CLOSE(out[1], 0.4));
+  CHECK(CLOSE(out[2], 0.0));
+  CHECK(CLOSE(out[3], 0.5));
+  CHECK(CLOSE(out[4], 0.0));
+  CHECK(CLOSE(out[5], 0.0));
+}
+
+/**********************************************************************//**
   Mean of the neighbours, missing ones left out.
 **************************************************************************/
 static void test_smooth(void)
@@ -535,6 +557,120 @@ static void test_lakes(void)
         && lake[4] == 0);
 }
 
+/**********************************************************************//**
+  Base levels on a row: sea, land, a lake at 0.5, land above it. Land
+  below the lake drains to the sea (0); the lake and the land draining
+  into it stand on the lake's surface.
+**************************************************************************/
+static void test_base_levels(void)
+{
+  float height[5] = { 0.0, 0.2, 0.5, 0.6, 0.7 }, base[5];
+  int down[5] = { -1, 0, 1, 2, 3 }, order[4] = { 1, 2, 3, 4 };
+  int lake[5] = { 0, 0, FIELDS_LAKE_OPEN, 0, 0 };
+
+  fields_base_levels(down, order, 4, 5, lake, height, base);
+  CHECK(CLOSE(base[0], 0.0) && CLOSE(base[1], 0.0));
+  CHECK(CLOSE(base[2], 0.5) && CLOSE(base[3], 0.5) && CLOSE(base[4], 0.5));
+}
+
+/**********************************************************************//**
+  Runoff by rank, half running off at rank 0 and all at rank 1: ranks
+  0, 0.5 and 1 keep 0.5, 0.75 and 1 of their rain. The sea tile, not in
+  order[], keeps all of its rain.
+**************************************************************************/
+static void test_runoff(void)
+{
+  float rank[4] = { 0.0, 0.0, 0.5, 1.0 };
+  float rain[4] = { 1.0, 2.0, 1.0, 1.0 };
+  int order[3] = { 1, 2, 3 };
+
+  fields_runoff(rank, order, 3, 0.5, rain);
+  CHECK(CLOSE(rain[0], 1.0) && CLOSE(rain[1], 1.0));
+  CHECK(CLOSE(rain[2], 0.75) && CLOSE(rain[3], 1.0));
+}
+
+/**********************************************************************//**
+  Erosion worked by hand: water, then heights 0.2 and 0.6 draining
+  toward it, flows 2 and 1.
+**************************************************************************/
+static void test_erode(void)
+{
+  float height[3] = { 0.0, 0.2, 0.6 };
+  float flow[3] = { 2.0, 2.0, 1.0 };
+  int down[3] = { -1, 0, 1 };
+  int order[2] = { 1, 2 };
+  int fixed[3] = { 0, 1, 0 };
+
+  /* A river's catchment is 4: flows 2 and 1 cut by sqrt(1/2) and
+   * sqrt(1/4) of half their drops, measured before either is cut. */
+  CHECK(fields_erode(height, flow, down, order, 2, 3, 0.5, 4.0, 0.0,
+                     nullptr));
+  CHECK(CLOSE(height[0], 0.0));
+  CHECK(CLOSE(height[1], 0.2 - 0.5 * 0.2 * sqrt(0.5)));
+  CHECK(CLOSE(height[2], 0.6 - 0.5 * 0.4 * 0.5));
+
+  /* A catchment of 1: both are rivers and cut their whole drops at
+   * strength 1, more water no faster; the floor holds. */
+  height[1] = 0.2;
+  height[2] = 0.6;
+  CHECK(fields_erode(height, flow, down, order, 2, 3, 1.0, 1.0, 0.15,
+                     nullptr));
+  CHECK(CLOSE(height[1], 0.15));
+  CHECK(CLOSE(height[2], 0.2));
+  height[1] = 0.2;
+  height[2] = 0.6;
+  CHECK(fields_erode(height, flow, down, order, 2, 3, 0.5, 1.0, 0.0,
+                     nullptr));
+  CHECK(CLOSE(height[1], 0.1));         /* Twice a river's: as a river */
+
+  /* A fixed tile (a lake) is not cut. */
+  height[1] = 0.2;
+  height[2] = 0.6;
+  CHECK(fields_erode(height, flow, down, order, 2, 3, 0.5, 4.0, 0.0,
+                     fixed));
+  CHECK(CLOSE(height[1], 0.2));
+  CHECK(CLOSE(height[2], 0.5));
+}
+
+/**********************************************************************//**
+  Grading worked by hand on a row: water, then heights 0.5, 0.6, 0.2,
+  0.9 draining toward it, flows 4, 3, 2, 1, slope 0.1 for a river's
+  catchment of 4.
+**************************************************************************/
+static void test_grade(void)
+{
+  float height[5] = { 0.0, 0.5, 0.6, 0.2, 0.9 };
+  float flow[5] = { 4.0, 4.0, 3.0, 2.0, 1.0 };
+  int down[5] = { -1, 0, 1, 2, 3 };
+  int order[4] = { 1, 2, 3, 4 };
+  int fixed[5] = { 0, 0, 1, 0, 0 };
+  float g2 = 0.1 + 0.1 * sqrt(4.0 / 3.0);
+
+  fields_grade(height, flow, down, order, 4, 0.1, 0.5, 4.0, 0.0, nullptr);
+  CHECK(CLOSE(height[1], 0.1));           /* A river: 0.1 a step */
+  CHECK(CLOSE(height[2], g2));
+  CHECK(CLOSE(height[3], 0.2));           /* Below its profile: kept */
+  CHECK(CLOSE(height[4], 0.2 + 0.1 * 2.0)); /* From the land below */
+
+  /* A fixed tile keeps its height, and the profile goes on from it;
+   * the floor holds. */
+  height[1] = 0.5;
+  height[2] = 0.6;
+  height[3] = 0.2;
+  height[4] = 0.9;
+  fields_grade(height, flow, down, order, 4, 0.1, 0.5, 4.0, 0.15, fixed);
+  CHECK(CLOSE(height[1], 0.15));
+  CHECK(CLOSE(height[2], 0.6));
+  CHECK(CLOSE(height[4], 0.4));
+
+  /* Concavity 1: a stream with three quarters of a river's water keeps
+   * 4/3 of its slope. */
+  height[1] = 0.5;
+  height[2] = 0.6;
+  fields_grade(height, flow, down, order, 4, 0.1, 1.0, 4.0, 0.0, nullptr);
+  CHECK(CLOSE(height[2], 0.1 + 0.1 * 4.0 / 3.0));
+}
+
 /* A 2x2 grid: tile 0 at the north-west, 1 east of it, 2 south of it,
  * 3 at the south-east, with cardinal slots north 1, west 3, east 4,
  * south 6. */
@@ -658,6 +794,7 @@ int main(void)
   test_rank();
   test_rank_by();
   test_pick_share();
+  test_relief_left();
   test_smooth();
   test_noise();
   test_octaves();
@@ -668,6 +805,10 @@ int main(void)
   test_flow();
   test_flow_flat();
   test_lakes();
+  test_base_levels();
+  test_runoff();
+  test_erode();
+  test_grade();
   test_wander();
   test_median();
   test_distance();

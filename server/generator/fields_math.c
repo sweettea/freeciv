@@ -259,6 +259,27 @@ void fields_ridges(const float *noise, int n, float width, float *out)
 }
 
 /**********************************************************************//**
+  The relief a range keeps after the water has cut it: its relief as
+  raised ('relief'), times the share of its height that is left
+  ('after' over 'before', within [0, 1]; 0 where 'before' is not above
+  0). Along a crest that the water did not reach it is the crest's
+  relief; where a valley has cut through it falls with the cut; land no
+  range raised has none. 'out' may be any of the inputs.
+**************************************************************************/
+void fields_relief_left(const float *relief, const float *before,
+                        const float *after, int n, float *out)
+{
+  int i;
+
+  for (i = 0; i < n; i++) {
+    float left = before[i] > 0.0 ? after[i] / before[i] : 0.0;
+
+    left = left < 0.0 ? 0.0 : left > 1.0 ? 1.0 : left;
+    out[i] = relief[i] * left;
+  }
+}
+
+/**********************************************************************//**
   Smooth v[] in place with 'passes' passes of the neighbour mean. Returns
   FALSE only if memory runs out.
 **************************************************************************/
@@ -834,6 +855,23 @@ bool fields_wander(const float *filled, const int *card, const int *order,
 }
 
 /**********************************************************************//**
+  The share of each reached tile's rain that runs off, applied to rain[]
+  in place: from 'flat' at rank 0 to all of it at rank 1, in proportion
+  to rank[i] (0..1). Tiles not in order[] are left alone.
+**************************************************************************/
+void fields_runoff(const float *rank, const int *order, int count,
+                   float flat, float *rain)
+{
+  int k;
+
+  for (k = 0; k < count; k++) {
+    int i = order[k];
+
+    rain[i] *= flat + (1.0 - flat) * rank[i];
+  }
+}
+
+/**********************************************************************//**
   Water flow: each tile in order[] collects its own rain and all that
   drains into it through down[]. flow[] is 0 for tiles not in order[]
   except where land drains into them (the water at a river's mouth).
@@ -1030,4 +1068,109 @@ bool fields_lake_levels(const int *card, int n, const int *lake,
   free(seen);
 
   return TRUE;
+}
+
+/**********************************************************************//**
+  The level of the water each tile drains to, into base[]: a lake tile's
+  own height (its surface), a reached land tile the level its
+  downstream tile drains to, anything else 0 (the sea). order[] lists
+  the reached tiles sea-most first, so each tile's downstream tile is
+  done before it.
+**************************************************************************/
+void fields_base_levels(const int *down, const int *order, int count,
+                        int n, const int *lake, const float *height,
+                        float *base)
+{
+  int i, k;
+
+  for (i = 0; i < n; i++) {
+    base[i] = 0.0;
+  }
+  for (k = 0; k < count; k++) {
+    i = order[k];
+    base[i] = lake[i] ? height[i] : down[i] >= 0 ? base[down[i]] : 0.0;
+  }
+}
+
+/**********************************************************************//**
+  One pass of stream erosion: each reached land tile is lowered by
+  'strength' times its drop to its downstream tile, times the square
+  root of its flow over 'river' (at most 1): water as much as a river
+  cuts its valley down toward the bed below it, a smaller stream by the
+  square root of its share. All drops are measured before any is
+  applied, so the order of tiles does not matter. Nothing goes below
+  'lowest', so land stays land, and tiles with fixed[i] set (if 'fixed'
+  is given) are not cut. Returns FALSE only if memory runs out.
+**************************************************************************/
+bool fields_erode(float *height, const float *flow, const int *down,
+                  const int *order, int count, int n, float strength,
+                  float river, float lowest, const int *fixed)
+{
+  float *cut = malloc(sizeof(*cut) * (n > 0 ? n : 1));
+  int k;
+
+  if (cut == nullptr) {
+    return FALSE;
+  }
+
+  for (k = 0; k < count; k++) {
+    int i = order[k];
+    float drop, share;
+
+    cut[i] = 0.0;
+    if (down[i] < 0 || (fixed != nullptr && fixed[i])) {
+      continue;
+    }
+    drop = height[i] - height[down[i]];
+    share = river > 0.0 ? flow[i] / river : 1.0;
+    if (drop > 0.0) {
+      cut[i] = strength * drop * sqrt(share < 1.0 ? share : 1.0);
+    }
+  }
+  for (k = 0; k < count; k++) {
+    int i = order[k];
+
+    height[i] -= cut[i];
+    height[i] = height[i] > lowest ? height[i] : lowest;
+  }
+  free(cut);
+
+  return TRUE;
+}
+
+/**********************************************************************//**
+  Cut valleys to the graded profile of their streams. A stream keeps a
+  slope that is gentler the more water it carries: 'slope' per step for
+  as much water as 'river', times its share of that water to the power
+  -'concavity' (steeper for less water, gentler for more). Walking
+  order[] sea-most first, each reached land tile's graded height is that
+  of its downstream tile plus its stream's slope; the land is lowered to
+  it where it stands higher, and where it stands lower the profile goes
+  on from the land. So ridges, where little water gathers, keep their
+  height, while valleys with much water are cut down through the ranges
+  they cross, leaving gaps and spurs. The profile follows down[], the
+  course the water already takes. Nothing goes below 'lowest'; tiles
+  with fixed[i] set (if 'fixed' is given) keep their height, and so does
+  a tile with no downstream tile.
+**************************************************************************/
+void fields_grade(float *height, const float *flow, const int *down,
+                  const int *order, int count, float slope,
+                  float concavity, float river, float lowest,
+                  const int *fixed)
+{
+  int k;
+
+  for (k = 0; k < count; k++) {
+    int i = order[k];
+    float f, graded;
+
+    if (down[i] < 0 || (fixed != nullptr && fixed[i])) {
+      continue;
+    }
+    f = flow[i] > 1e-6 ? flow[i] : 1e-6;
+    graded = height[down[i]] + slope * pow(river / f, concavity);
+    if (height[i] > graded) {
+      height[i] = graded > lowest ? graded : lowest;
+    }
+  }
 }
