@@ -21,6 +21,7 @@
 #endif
 
 #include <math.h>
+#include <string.h>
 
 /* utility */
 #include "log.h"
@@ -28,8 +29,10 @@
 #include "rand.h"
 
 /* common */
+#include "extras.h"
 #include "game.h"
 #include "map.h"
+#include "road.h"
 
 /* server/generator */
 #include "fields_math.h"
@@ -87,6 +90,10 @@ static const struct field_shape rainfall_shape = { 16, 0.5, 0.5 };
  * landmass holds several kinds of country. */
 static const struct field_shape drainage_shape = { 8, 0.6, 0.5 };
 static const struct field_shape wildness_shape = { 8, 0.6, 0.5 };
+
+/* Fine relief: rises and hollows a tile or two across, which turn
+ * water this way and that on the plains (see make_water()). */
+static const struct field_shape fine_shape = { 2, 0.5, 0.5 };
 
 /* Volcanism: small, scattered hot spots. */
 static const struct field_shape volcanism_shape = { 4, 0.7, 0.5 };
@@ -204,6 +211,12 @@ static const struct fields_rain_params rain_params = {
 #define FIELDS_HEAT_MAX 2.0
 #define FIELDS_DRAINAGE_DRYING 0.2
 
+/* Wet, badly drained lowland is swamp: rainfall above the first,
+ * drainage below the second, height above the shore below the third. */
+#define FIELDS_SWAMP_RAIN 0.7
+#define FIELDS_SWAMP_DRAINAGE 0.3
+#define FIELDS_LOWLAND 0.35
+
 /* Resolution of one white noise draw. */
 #define FIELDS_WHITE_STEPS 65536
 
@@ -215,6 +228,35 @@ static const struct fields_rain_params rain_params = {
  * colatitude: enough that the high ranges of temperate latitudes carry
  * cold country, not so much that tropical ranges freeze. */
 #define FIELDS_LAPSE 0.3
+
+/* Stream erosion (fields_erode()), on land height before it is ranked:
+ * passes, and the share of its drop that a river's catchment cuts from
+ * a tile in one pass (a smaller one cuts less, by the square root of
+ * its share). */
+#define FIELDS_EROSION_PASSES 3
+#define FIELDS_EROSION 0.5
+
+/* How hard water wears the land: the slope a valley floor keeps under a
+ * river's catchment, in land height before ranking (ranges up to about
+ * 1, plains within 1 - FIELDS_RELIEF_WEIGHT) per step. This is the
+ * erosion's one dial, and the amount of solid mountain left reads it:
+ * the lower, the deeper valleys cut into the ranges, so a broad range
+ * is dissected into ridges with valleys between them, and the water of
+ * two close ranges, gathering in the gap, wears it down to lowland. Too
+ * low, and nearly all land is cut to the climb of its water from the
+ * sea or a lake, so that every ridge between two valleys is hills and
+ * the ranges themselves are lost in a net of them.
+ * A smaller catchment keeps a steeper slope, a larger one a gentler,
+ * by its share of a river's water to the power -FIELDS_CONCAVITY:
+ * Earth's rivers steepen toward their heads about so (the slope falls
+ * with the area drained to a power commonly put between 0.4 and 0.7).
+ * The larger it is, the more the big streams cut against the ridges
+ * between them. */
+#define FIELDS_GRADE_SLOPE 0.0025
+#define FIELDS_CONCAVITY 0.6
+
+/* Erosion leaves land at least this high above the shore. */
+#define FIELDS_LAND_FLOOR 0.001
 
 /* A river begins where the rain of FIELDS_RIVER_SOURCE tiles has
  * gathered, at FIELDS_MEAN_RAIN a tile (the mean of rainfall ranked over
@@ -231,6 +273,19 @@ static const struct fields_rain_params rain_params = {
  * larger by about the inverse square root of the scale. */
 #define FIELDS_RIVER_SOURCE 20
 #define FIELDS_MEAN_RAIN 0.5
+
+/* Of the rain on the lowest land, the share that runs off into streams
+ * (the rest soaks in or evaporates): on Earth's land about 0.3 m of
+ * 0.8 m a year. Rain on a slope runs off before it can soak in, and
+ * land that stands high above the water it drains to stands on long
+ * slopes, so the share rises with the rank of that height over the
+ * land, to all of it on the highest. Ranked, the land's mean share is
+ * halfway between, and the river threshold counts that mean: rivers
+ * gather as much water in all as at that mean share everywhere, but
+ * high ground gathers a river's worth from a smaller catchment, so
+ * rivers rise among the ranges and lowland streams start further
+ * down. */
+#define FIELDS_RUNOFF (0.3 / 0.8)
 
 /* A pit filled deeper than this (in land height, 0..1) holds a lake. */
 #define FIELDS_LAKE_DEPTH 0.03
@@ -272,13 +327,22 @@ struct fields_world {
   float *height;         /* Land elevation above the shore: 0..1; after
                           * the water, the relief the ranges have left,
                           * over the tile's neighbourhood, ranked */
+  float *peak;           /* Rank of a high tile's own relief left among
+                          * the high tiles: 0..1 */
+  float *relief;         /* The ranges' relief as raised, before any
+                          * water: ridges and hot spots */
   float *raw;            /* The same before ranking: relief and height
                           * above the shore as they are made */
   temperature_type *temp; /* Temperature class */
   float *warmth;         /* 0 on the cold line, 1 on the tropical line */
   bool *ice;             /* Frozen sea made polar land */
   int *lake;             /* Lake tiles, by fields_lakes(); water */
+  struct extra_type **river; /* River on the tile, or nullptr */
   float *filled;         /* Height with pits filled to their spill */
+  float *flow;           /* Water flowing through the tile */
+  float *valley;         /* Land draining through the tile, in tiles, as
+                          * the valleys were cut */
+  float river_flow;      /* Flow at which a river begins */
   int *down;             /* Where the tile's water goes, or -1 */
   int *order;            /* Land reached by the flood, sea-most first */
   int reached;           /* Length of order[] */
@@ -344,13 +408,18 @@ static void world_init(struct fields_world *w)
   w->card = fc_malloc(sizeof(*w->card) * w->n * FIELDS_DIRS);
   w->ice = fc_calloc(w->n, sizeof(*w->ice));
   w->lake = fc_calloc(w->n, sizeof(*w->lake));
+  w->river = fc_calloc(w->n, sizeof(*w->river));
   w->filled = fc_malloc(sizeof(*w->filled) * w->n);
+  w->flow = fc_malloc(sizeof(*w->flow) * w->n);
+  w->valley = fc_calloc(w->n, sizeof(*w->valley));
   w->down = fc_malloc(sizeof(*w->down) * w->n);
   w->order = fc_malloc(sizeof(*w->order) * w->n);
   w->elev = fc_malloc(sizeof(*w->elev) * w->n);
   w->water = fc_malloc(sizeof(*w->water) * w->n);
   w->height = fc_malloc(sizeof(*w->height) * w->n);
   w->raw = fc_malloc(sizeof(*w->raw) * w->n);
+  w->peak = fc_calloc(w->n, sizeof(*w->peak));
+  w->relief = fc_calloc(w->n, sizeof(*w->relief));
   w->temp = fc_malloc(sizeof(*w->temp) * w->n);
   w->warmth = fc_malloc(sizeof(*w->warmth) * w->n);
   w->rain = fc_malloc(sizeof(*w->rain) * w->n);
@@ -421,13 +490,18 @@ static void world_free(struct fields_world *w)
   free(w->card);
   free(w->ice);
   free(w->lake);
+  free(w->river);
   free(w->filled);
+  free(w->flow);
+  free(w->valley);
   free(w->down);
   free(w->order);
   free(w->elev);
   free(w->water);
   free(w->height);
   free(w->raw);
+  free(w->peak);
+  free(w->relief);
   free(w->temp);
   free(w->warmth);
   free(w->rain);
@@ -597,6 +671,7 @@ static bool make_elevation(struct fields_world *w)
                              wld.map.server.flatpoles / 100.0,
                              2.5 * ICE_BASE_LEVEL);
     } whole_map_iterate_end;
+    memcpy(w->relief, heat, sizeof(*heat) * w->n);
 
     /* Each step moves the sea by the land missing; the best level seen
      * is kept, so a world whose pits outgrow every move still keeps the
@@ -872,6 +947,251 @@ static bool make_polar_ice(struct fields_world *w)
 }
 
 /**********************************************************************//**
+  Route the rain over the land (fields_flow(), fields_accumulate()) from
+  the sea: lakes are passed through at their surface, except that a
+  closed lake keeps the water that reaches it.
+**************************************************************************/
+static bool route_water(struct fields_world *w, const float *height,
+                        const bool *sea, const float *dither,
+                        const float *rain)
+{
+  int i;
+
+  if (!fields_flow(height, sea, w->card, w->n, w->filled,
+                   w->down, w->order, &w->reached)
+      || !fields_wander(w->filled, w->card, w->order, w->reached, w->n,
+                        dither, w->down)) {
+    return FALSE;
+  }
+  for (i = 0; i < w->n; i++) {
+    if (w->lake[i] == FIELDS_LAKE_CLOSED) {
+      w->down[i] = -1;
+    }
+  }
+  fields_accumulate(w->down, w->order, w->reached, rain, w->n, w->flow);
+
+  return TRUE;
+}
+
+/**********************************************************************//**
+  Water and the shape it gives the land, on land height before it is
+  ranked (w->raw), where the plains are low and the ranges high, so
+  cutting a range does not lift the plains above it:
+
+  - fine relief, as high as the plains fall in a tile, turns water this
+    way and that where the land is nearly flat;
+  - water is routed downhill (route_water()), each tile taking one of
+    its downhill ways, the steeper the likelier (fields_wander());
+  - streams cut their valleys for a few passes (fields_erode()), then
+    each valley is cut down to its stream's graded profile along the
+    course the water takes (fields_grade()), by the land that drains
+    through it, so ranges get gaps where rivers cross them and spurs
+    between their valleys;
+  - rivers are laid where today's rain gathered along those courses
+    passes a river's worth (FIELDS_RIVER_SOURCE). The lakes were decided
+    with the sea (make_elevation()) and are not cut.
+
+  'wetness' moves every tile's rain, so a wetter world gathers enough
+  water for a river sooner and has more and longer rivers. Flow only
+  grows downstream, so a tile with enough flow for a river drains into
+  a river, a lake or the sea: every river reaches water. Finally the
+  land is ranked by the relief the ranges have left, so that
+  'steepness' still means a share of the land, and the ranges keep
+  their crests where the water did not cut them.
+**************************************************************************/
+static bool make_water(struct fields_world *w)
+{
+  float *rain = w->work;
+  float valley = FIELDS_RIVER_SOURCE * w->scale;
+  float threshold = valley * FIELDS_MEAN_RAIN
+                    * (FIELDS_RUNOFF + 1.0) / 2.0;
+  float *area = fc_malloc(sizeof(*area) * w->n);
+  float *dither = fc_malloc(sizeof(*dither) * w->n);
+  bool *sea = fc_malloc(sizeof(*sea) * w->n);
+  float *fine = fc_calloc(w->n, sizeof(*fine));
+  float *unworn = fc_malloc(sizeof(*unworn) * w->n);
+  bool *dry_land;
+  bool ok = TRUE;
+  int pass, i, k;
+
+  w->river_flow = threshold;
+  for (i = 0; i < w->n; i++) {
+    sea[i] = w->water[i] && !w->lake[i];
+    area[i] = w->water[i] ? 0.0 : 1.0;
+    dither[i] = (float) fc_rand(FIELDS_WHITE_STEPS) / FIELDS_WHITE_STEPS;
+    rain[i] = (w->water[i] || w->temp[i] == TT_FROZEN)
+      ? 0.0 : MAX(0.0, w->rain[i]);
+  }
+
+  /* The land has fine relief, rises and hollows a tile or two across,
+   * as high as the plains fall in a tile (the median fall along the
+   * water's way over land below FIELDS_LOWLAND): where the land is
+   * nearly flat they turn the water this way and that, where it is
+   * steep they hardly do. They steer the water only: the land's height
+   * gives them back before it is ranked into hills and mountains, so
+   * that where erosion has cut the ranges low, rises a tile across on
+   * the plains do not become lone hills. fine[] keeps what each tile
+   * was raised. */
+  {
+    float *falls = fc_malloc(sizeof(*falls) * w->n);
+    int m = 0;
+
+    ok = route_water(w, w->raw, sea, dither, area)
+         && make_field(w, &fine_shape, fine);
+    for (i = 0; ok && i < w->n; i++) {
+      if (!w->water[i] && !w->ice[i] && w->down[i] >= 0
+          && w->height[i] < FIELDS_LOWLAND) {
+        falls[m++] = w->raw[i] - w->raw[w->down[i]];
+      }
+    }
+    if (ok && m > 0) {
+      float fall = fields_median(falls, m);
+
+      for (i = 0; i < w->n; i++) {
+        float before = w->raw[i];
+
+        if (!w->water[i] && !w->ice[i]) {
+          w->raw[i] = MAX(FIELDS_LAND_FLOOR, w->raw[i] + fall * fine[i]);
+        }
+        fine[i] = w->raw[i] - before;
+      }
+    } else {
+      memset(fine, 0, sizeof(*fine) * w->n);
+    }
+    free(falls);
+  }
+
+  /* Valleys are carved by the land that drains through them, over
+   * climates that came and went; today's rain only decides where rivers
+   * run now. */
+  for (pass = 0; ok && pass <= FIELDS_EROSION_PASSES; pass++) {
+    ok = route_water(w, w->raw, sea, dither, area);
+    if (ok && pass == 0) {
+      /* A lake's surface is its level, from which the land draining
+       * into it is graded. */
+      ok = fields_lake_levels(w->card, w->n, w->lake, w->raw, w->filled,
+                              w->raw);
+      /* The land as the water found it. */
+      memcpy(unworn, w->raw, sizeof(*unworn) * w->n);
+    }
+    ok = ok && (pass == FIELDS_EROSION_PASSES
+                || fields_erode(w->raw, w->flow, w->down, w->order,
+                                w->reached, w->n, FIELDS_EROSION, valley,
+                                FIELDS_LAND_FLOOR, w->lake));
+  }
+  if (ok) {
+    /* The last routing gathered land, not rain: the valleys' catchments. */
+    memcpy(w->valley, w->flow, sizeof(*w->valley) * w->n);
+    fields_grade(w->raw, w->flow, w->down, w->order, w->reached,
+                 FIELDS_GRADE_SLOPE, FIELDS_CONCAVITY, valley,
+                 FIELDS_LAND_FLOOR, w->lake);
+
+    /* Hills and mountains are rugged land: what counts is how far land
+     * stands above the water it drains to, not above the sea. A basin
+     * that drains to a lake high among ranges is level country around
+     * it, though high. The same holds of the land before the water. */
+    fields_base_levels(w->down, w->order, w->reached, w->n, w->lake,
+                       w->raw, w->filled);
+    dry_land = fc_malloc(sizeof(*dry_land) * w->n);
+    for (i = 0; i < w->n; i++) {
+      float drop = w->filled[i];
+
+      dry_land[i] = !w->water[i] && !w->ice[i];
+      drop += dry_land[i] ? fine[i] : 0.0;
+      w->raw[i] -= drop;
+      unworn[i] -= drop;
+    }
+
+    /* Rugged land is what the ranges' relief still makes of it once the
+     * water has cut it (fields_relief_left()): along a crest the water
+     * did not reach, the crest stands; where a valley crossed it, there
+     * is a gap; between valleys cut down from a broad range, the spurs
+     * keep only what is left of their height. Ranked by height above
+     * its water instead, a range cut low would be outranked by broad
+     * country between ranges, and its high ground would scatter into
+     * patches. Land the ranges never raised keeps no relief of theirs;
+     * among itself it ranks by height above its water, below all land
+     * they did.
+     *
+     * Whether country is rugged is a matter of its neighbourhood, so
+     * the high ground ('steepness' of the land) is chosen over a tile
+     * and its neighbours: rises a tile across in cut-down country do
+     * not become lone hills. Which of its tiles are peaks is a matter
+     * of the tile: the mountains are the top FIELDS_PEAK_SHARE of the
+     * high ground by its own relief left, so they follow the crest
+     * where it stands, with hills on its flanks and in its gaps. */
+    fields_relief_left(w->relief, unworn, w->raw, w->n, w->peak);
+    memcpy(unworn, w->peak, sizeof(*unworn) * w->n);
+    ok = fields_smooth(&w->grid, 1, unworn)
+         && fields_smooth(&w->grid, 1, w->raw)
+         && fields_rank_by(unworn, w->raw, dry_land, w->n, w->height);
+    for (i = 0; ok && i < w->n; i++) {
+      dry_land[i] = dry_land[i]
+                    && (w->height[i]
+                        > 1.0 - wld.map.server.steepness / 100.0);
+    }
+    ok = ok && fields_rank_by(w->peak, w->raw, dry_land, w->n, w->peak);
+    free(dry_land);
+  }
+  if (ok) {
+    fields_runoff(w->height, w->order, w->reached, FIELDS_RUNOFF, rain);
+    fields_accumulate(w->down, w->order, w->reached, rain, w->n, w->flow);
+  }
+  free(area);
+  free(dither);
+  free(sea);
+  free(fine);
+  free(unworn);
+  if (!ok) {
+    return FALSE;
+  }
+
+  {
+    struct extra_type *types[MAX_EXTRA_TYPES];
+    bool *is_river;
+    int ntypes = 0;
+
+    /* The ruleset's generated river types, as in river_types_init(). */
+    extra_type_by_cause_iterate(EC_ROAD, priver) {
+      if (road_has_flag(extra_road_get(priver), RF_RIVER)
+          && priver->generated) {
+        types[ntypes++] = priver;
+      }
+    } extra_type_by_cause_iterate_end;
+
+    /* Where enough water flows, but two rivers do not run side by side
+     * (fields_space_rivers()). */
+    is_river = fc_calloc(w->n, sizeof(*is_river));
+    for (k = 0; k < w->reached; k++) {
+      i = w->order[k];
+      is_river[i] = !w->lake[i] && w->flow[i] >= threshold;
+    }
+    ok = fields_space_rivers(w->card, w->n, w->down, w->flow,
+                             is_river) >= 0;
+
+    /* Sea-most first, so a tile's downstream tile is decided before it:
+     * a river keeps one type from its source to its mouth. */
+    for (k = 0; ok && ntypes > 0 && k < w->reached; k++) {
+      int down;
+
+      i = w->order[k];
+      down = w->down[i];
+      if (!is_river[i]) {
+        continue;
+      }
+      w->river[i] = (down >= 0 && w->river[down] != nullptr)
+        ? w->river[down] : types[fc_rand(ntypes)];
+    }
+    free(is_river);
+    if (!ok) {
+      return FALSE;
+    }
+  }
+
+  return TRUE;
+}
+
+/**********************************************************************//**
   Make the fields of a FIELDS world. Returns FALSE only if memory runs
   out.
 **************************************************************************/
@@ -882,7 +1202,7 @@ bool make_fields_map(void)
 
   world_init(&w);
   ok = make_elevation(&w) && make_temperature(&w);
-  ok = ok && make_polar_ice(&w) && make_moisture(&w);
+  ok = ok && make_polar_ice(&w) && make_moisture(&w) && make_water(&w);
   if (!ok) {
     log_error("FIELDS generator ran out of memory.");
   }
