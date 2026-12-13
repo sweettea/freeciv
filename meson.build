@@ -1616,6 +1616,22 @@ common_lib = library('freeciv',
   install : true
   )
 
+# Unit tests, run by 'meson test'. They use the Criterion library; with
+# tests=auto and no Criterion found, nothing here is built. The test
+# executable is not built by plain 'ninja': 'meson test' builds it.
+criterion_dep = dependency('criterion', required: get_option('tests'))
+
+if criterion_dep.found()
+  unit_tests = executable('freeciv-tests',
+    'tests/distribute_test.c',
+    include_directories: common_inc,
+    link_with: common_lib,
+    dependencies: criterion_dep,
+    build_by_default: false
+    )
+  test('unit', unit_tests)
+endif
+
 if server_type != 'disabled' or get_option('tools').length() > 0
 
 if server_type == 'disabled'

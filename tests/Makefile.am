@@ -10,6 +10,7 @@ CLEANFILES = check-output
 
 EXTRA_DIST =	check_macros.sh			\
 		copyright.sh			\
+		distribute_test.c		\
 		fcintl.sh			\
 		generate_rs_not_broken.sh	\
 		generate_rs_save.sh		\
