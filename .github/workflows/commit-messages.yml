@@ -8,6 +8,9 @@ name: commit messages
 # stricter than https://www.freeciv.org/wiki/Commit_rules, which lets
 # minor comment-only improvements go without one.
 #
+# The same commits must carry a Signed-off-by line, and the job fails when
+# one does not. That page asks for the line only "preferably".
+#
 # pull_request_target runs this file as it is on the base branch, with a
 # token that can write to the pull request, even for forks. That is safe
 # only because the job never checks out or runs the pull request's code: it
@@ -72,8 +75,11 @@ jobs:
                 noTicket.push(c);
               }
             }
+            const noSignoff = own.filter(c => !exempt.has(c.sha) &&
+              !/^Signed-off-by: .+ <.+>[ \t]*$/m.test(c.commit.message));
 
-            const problems = noTicket.length > 0 || unread > 0;
+            const problems = noTicket.length > 0 || noSignoff.length > 0 ||
+                             unread > 0;
             let body = marker + '\n';
             if (problems) {
               body += 'Thanks for the contribution! A reminder about the commit messages:\n\n';
@@ -84,6 +90,10 @@ jobs:
                   'https://redmine.freeciv.org/projects/freeciv and add a line ' +
                   '`See RM #<number>` to each commit message, after the description.\n\n';
               }
+              if (noSignoff.length > 0) {
+                body += 'These commits need a `Signed-off-by:` line (`git commit -s` adds it):\n\n' +
+                  noSignoff.map(c => '- ' + label(c)).join('\n') + '\n\n';
+              }
               if (unread > 0) {
                 body += 'This pull request has ' + pr.commits + ' commits, but the ' +
                   'API lists only ' + commits.length + ', so the other ' + unread +
@@ -91,7 +101,7 @@ jobs:
               }
               body += 'The commit rules are at https://www.freeciv.org/wiki/Commit_rules .\n';
             } else {
-              body += 'The commit messages now have ticket references. Thank you!\n';
+              body += 'The commit messages now have ticket references and Signed-off-by lines. Thank you!\n';
             }
 
             // Only the bot's own comment is ever updated.
@@ -114,4 +124,9 @@ jobs:
             if (noTicket.length > 0) {
               core.setFailed(noTicket.length +
                              ' commit(s) without a ticket reference');
+            }
+
+            if (noSignoff.length > 0) {
+              core.setFailed(noSignoff.length +
+                             ' commit(s) without a Signed-off-by line');
             }
