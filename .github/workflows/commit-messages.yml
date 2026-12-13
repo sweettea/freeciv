@@ -12,7 +12,7 @@ name: commit messages
 
 on:
   pull_request_target:
-    types: [opened]
+    types: [opened, synchronize, reopened]
 
 permissions:
   pull-requests: write
@@ -26,6 +26,7 @@ jobs:
         uses: actions/github-script@v9.0.0
         with:
           script: |
+            const marker = '<!-- freeciv-commit-message-check -->';
             const pr = context.payload.pull_request;
             const where = { owner: context.repo.owner, repo: context.repo.repo };
 
@@ -46,8 +47,10 @@ jobs:
             const noTicket = own.filter(
               c => !/^See RM #\d+[ \t]*$/m.test(c.commit.message));
 
-            if (noTicket.length > 0 || unread > 0) {
-              let body = 'Thanks for the contribution! A reminder about the commit messages:\n\n';
+            const problems = noTicket.length > 0 || unread > 0;
+            let body = marker + '\n';
+            if (problems) {
+              body += 'Thanks for the contribution! A reminder about the commit messages:\n\n';
               if (noTicket.length > 0) {
                 body += 'These commits have no ticket reference:\n\n' +
                   noTicket.map(c => '- ' + label(c)).join('\n') + '\n\n' +
@@ -61,6 +64,23 @@ jobs:
                   ' were not checked.\n\n';
               }
               body += 'The commit rules are at https://www.freeciv.org/wiki/Commit_rules .\n';
+            } else {
+              body += 'The commit messages now have ticket references. Thank you!\n';
+            }
+
+            // Only the bot's own comment is ever updated.
+            const comments = await github.paginate(
+              github.rest.issues.listComments,
+              { ...where, issue_number: pr.number, per_page: 100 });
+            const mine = comments.find(c =>
+              c.user.login === 'github-actions[bot]' && c.body.startsWith(marker));
+
+            if (mine) {
+              if (mine.body !== body) {
+                await github.rest.issues.updateComment(
+                  { ...where, comment_id: mine.id, body });
+              }
+            } else if (problems) {
               await github.rest.issues.createComment(
                 { ...where, issue_number: pr.number, body });
             }
