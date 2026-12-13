@@ -70,6 +70,7 @@ meson setup .. \
   -Dfcmp='gtk3','qt','cli','gtk4' \
   -Dqtver=qt6 \
   -Daudio=sdl2 \
+  -Dtests=enabled \
   || (let meson_exit_status=$? \
       && echo "meson.log:" \
       && cat meson-logs/meson-log.txt \
@@ -77,6 +78,9 @@ meson setup .. \
 ninja
 ninja install
 echo "Freeciv build successful!"
+
+echo "Running unit tests"
+meson test --print-errorlogs
 
 # Check that each ruleset loads
 echo "Checking rulesets"

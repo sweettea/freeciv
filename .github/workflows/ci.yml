@@ -189,7 +189,8 @@ jobs:
             libsdl2-mixer-dev \
             libsdl2-image-dev \
             libsdl2-ttf-dev \
-            libmysqlclient-dev
+            libmysqlclient-dev \
+            libcriterion-dev
       - name: build
         shell: bash
         run: ./scripts/ci-build.sh meson
