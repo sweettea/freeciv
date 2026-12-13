@@ -1,0 +1,132 @@
+name: commit messages
+
+# Reminds the author of a pull request whose commit messages lack the
+# Redmine ticket reference (See RM #<number>), and fails until every
+# commit has one. Commits that change only
+# translation files, which have their own maintainers, are not flagged.
+# Every other commit needs a ticket, comment-only fixes included; that is
+# stricter than https://www.freeciv.org/wiki/Commit_rules, which lets
+# minor comment-only improvements go without one.
+#
+# The same commits must carry a Signed-off-by line, and the job fails when
+# one does not. That page asks for the line only "preferably".
+#
+# pull_request_target runs this file as it is on the base branch, with a
+# token that can write to the pull request, even for forks. That is safe
+# only because the job never checks out or runs the pull request's code: it
+# reads the commit list through the API and treats every string in it as
+# untrusted text. Keep it that way.
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  pull-requests: write
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-26.04
+    steps:
+      - name: check commit messages
+        uses: actions/github-script@v9.0.0
+        with:
+          script: |
+            const marker = '<!-- freeciv-commit-message-check -->';
+            const pr = context.payload.pull_request;
+            const where = { owner: context.repo.owner, repo: context.repo.repo };
+
+            // Translation files, which have their own maintainers.
+            const translation = f =>
+              /^translations\/(core|nations|ruledit)\/[^\/]+\.po$/.test(f) ||
+              /^doc\/(de|fr|it|ja|nl|sv)\//.test(f);
+
+            // The API lists at most 250 commits of a pull request.
+            const commits = await github.paginate(
+              github.rest.pulls.listCommits,
+              { ...where, pull_number: pr.number, per_page: 100 });
+            const unread = pr.commits - commits.length;
+
+            // Merge commits carry no message of their own to check.
+            const own = commits.filter(c => c.parents.length < 2);
+            const label = c => {
+              const subject = c.commit.message.split('\n')[0]
+                .replace(/[`@]/g, '').slice(0, 80);
+              return '`' + c.sha.slice(0, 10) + '` ' + subject;
+            };
+
+            // One extra call per ticketless commit, for its file list. A
+            // commit of 300 files or more is not provably translation only.
+            const noTicket = [];
+            const exempt = new Set();
+            for (const c of own) {
+              if (/^See RM #\d+[ \t]*$/m.test(c.commit.message)) continue;
+              const full = await github.rest.repos.getCommit(
+                { ...where, ref: c.sha });
+              const files = full.data.files || [];
+              const names = files.flatMap(
+                f => f.previous_filename ? [f.filename, f.previous_filename]
+                                         : [f.filename]);
+              if (files.length > 0 && files.length < 300 &&
+                  names.every(translation)) {
+                exempt.add(c.sha);
+              } else {
+                noTicket.push(c);
+              }
+            }
+            const noSignoff = own.filter(c => !exempt.has(c.sha) &&
+              !/^Signed-off-by: .+ <.+>[ \t]*$/m.test(c.commit.message));
+
+            const problems = noTicket.length > 0 || noSignoff.length > 0 ||
+                             unread > 0;
+            let body = marker + '\n';
+            if (problems) {
+              body += 'Thanks for the contribution! A reminder about the commit messages:\n\n';
+              if (noTicket.length > 0) {
+                body += 'These commits have no ticket reference:\n\n' +
+                  noTicket.map(c => '- ' + label(c)).join('\n') + '\n\n' +
+                  'Freeciv tracks changes on Redmine. Please open a ticket at ' +
+                  'https://redmine.freeciv.org/projects/freeciv and add a line ' +
+                  '`See RM #<number>` to each commit message, after the description.\n\n';
+              }
+              if (noSignoff.length > 0) {
+                body += 'These commits need a `Signed-off-by:` line (`git commit -s` adds it):\n\n' +
+                  noSignoff.map(c => '- ' + label(c)).join('\n') + '\n\n';
+              }
+              if (unread > 0) {
+                body += 'This pull request has ' + pr.commits + ' commits, but the ' +
+                  'API lists only ' + commits.length + ', so the other ' + unread +
+                  ' were not checked.\n\n';
+              }
+              body += 'The commit rules are at https://www.freeciv.org/wiki/Commit_rules .\n';
+            } else {
+              body += 'The commit messages now have ticket references and Signed-off-by lines. Thank you!\n';
+            }
+
+            // Only the bot's own comment is ever updated.
+            const comments = await github.paginate(
+              github.rest.issues.listComments,
+              { ...where, issue_number: pr.number, per_page: 100 });
+            const mine = comments.find(c =>
+              c.user.login === 'github-actions[bot]' && c.body.startsWith(marker));
+
+            if (mine) {
+              if (mine.body !== body) {
+                await github.rest.issues.updateComment(
+                  { ...where, comment_id: mine.id, body });
+              }
+            } else if (problems) {
+              await github.rest.issues.createComment(
+                { ...where, issue_number: pr.number, body });
+            }
+
+            if (noTicket.length > 0) {
+              core.setFailed(noTicket.length +
+                             ' commit(s) without a ticket reference');
+            }
+
+            if (noSignoff.length > 0) {
+              core.setFailed(noSignoff.length +
+                             ' commit(s) without a Signed-off-by line');
+            }
