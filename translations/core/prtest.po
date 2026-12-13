@@ -1,0 +1,1 @@
+test file for the commit message workflow: Test: translation-only commit
