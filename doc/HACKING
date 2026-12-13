@@ -113,6 +113,33 @@ helpful:
 - deactivation of the event cache (set ec_turns 0)
 
 ===========================================================================
+Unit Tests
+===========================================================================
+Unit tests are in tests/*_test.c and use the Criterion library. They
+are built only by meson, and only when Criterion is found (see the
+'tests' option in INSTALL). To build and run them in a build
+directory:
+
+$ meson test --print-errorlogs
+
+They are all in one executable, freeciv-tests. Run it directly with
+--verbose to see each test, or with --filter 'distribute/*' to run
+one suite.
+
+A test is a function in one of those files, for example:
+
+Test(distribute, exact_split)
+{
+  int result[3];
+
+  distribute(10, 3, (unsigned[]) {30, 40, 30}, result);
+  cr_expect_eq(result[1], 4);
+}
+
+A new file is added to the freeciv-tests sources in meson.build, and
+to EXTRA_DIST in tests/Makefile.am so that it is in the tarball.
+
+===========================================================================
 Data Structures
 ===========================================================================
 For variable length list of fx units and cities freeciv uses a genlist,

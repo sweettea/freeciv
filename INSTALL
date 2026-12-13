@@ -262,6 +262,12 @@ fcdb (array):
   Possible backends are sqlite3, mariadb, and odbc.
   The default is sqlite3.
 
+tests (feature):
+  Build the unit tests, which 'meson test' runs. They need the
+  Criterion library (libcriterion-dev on Debian and Ubuntu). With the
+  default 'auto' they are left out when Criterion is not found;
+  'enabled' makes a missing Criterion an error. See doc/HACKING.
+
 
 Project definition file
 -----------------------
