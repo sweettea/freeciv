@@ -2,7 +2,11 @@ name: commit messages
 
 # Reminds the author of a pull request whose commit messages lack the
 # Redmine ticket reference (See RM #<number>), and fails until every
-# commit has one.
+# commit has one. Commits that change only
+# translation files, which have their own maintainers, are not flagged.
+# Every other commit needs a ticket, comment-only fixes included; that is
+# stricter than https://www.freeciv.org/wiki/Commit_rules, which lets
+# minor comment-only improvements go without one.
 #
 # pull_request_target runs this file as it is on the base branch, with a
 # token that can write to the pull request, even for forks. That is safe
@@ -30,6 +34,11 @@ jobs:
             const pr = context.payload.pull_request;
             const where = { owner: context.repo.owner, repo: context.repo.repo };
 
+            // Translation files, which have their own maintainers.
+            const translation = f =>
+              /^translations\/(core|nations|ruledit)\/[^\/]+\.po$/.test(f) ||
+              /^doc\/(de|fr|it|ja|nl|sv)\//.test(f);
+
             // The API lists at most 250 commits of a pull request.
             const commits = await github.paginate(
               github.rest.pulls.listCommits,
@@ -44,8 +53,25 @@ jobs:
               return '`' + c.sha.slice(0, 10) + '` ' + subject;
             };
 
-            const noTicket = own.filter(
-              c => !/^See RM #\d+[ \t]*$/m.test(c.commit.message));
+            // One extra call per ticketless commit, for its file list. A
+            // commit of 300 files or more is not provably translation only.
+            const noTicket = [];
+            const exempt = new Set();
+            for (const c of own) {
+              if (/^See RM #\d+[ \t]*$/m.test(c.commit.message)) continue;
+              const full = await github.rest.repos.getCommit(
+                { ...where, ref: c.sha });
+              const files = full.data.files || [];
+              const names = files.flatMap(
+                f => f.previous_filename ? [f.filename, f.previous_filename]
+                                         : [f.filename]);
+              if (files.length > 0 && files.length < 300 &&
+                  names.every(translation)) {
+                exempt.add(c.sha);
+              } else {
+                noTicket.push(c);
+              }
+            }
 
             const problems = noTicket.length > 0 || unread > 0;
             let body = marker + '\n';
