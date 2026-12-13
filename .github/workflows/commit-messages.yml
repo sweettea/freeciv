@@ -1,0 +1,71 @@
+name: commit messages
+
+# Reminds the author of a pull request whose commit messages lack the
+# Redmine ticket reference (See RM #<number>), and fails until every
+# commit has one.
+#
+# pull_request_target runs this file as it is on the base branch, with a
+# token that can write to the pull request, even for forks. That is safe
+# only because the job never checks out or runs the pull request's code: it
+# reads the commit list through the API and treats every string in it as
+# untrusted text. Keep it that way.
+
+on:
+  pull_request_target:
+    types: [opened]
+
+permissions:
+  pull-requests: write
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-26.04
+    steps:
+      - name: check commit messages
+        uses: actions/github-script@v9.0.0
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const where = { owner: context.repo.owner, repo: context.repo.repo };
+
+            // The API lists at most 250 commits of a pull request.
+            const commits = await github.paginate(
+              github.rest.pulls.listCommits,
+              { ...where, pull_number: pr.number, per_page: 100 });
+            const unread = pr.commits - commits.length;
+
+            // Merge commits carry no message of their own to check.
+            const own = commits.filter(c => c.parents.length < 2);
+            const label = c => {
+              const subject = c.commit.message.split('\n')[0]
+                .replace(/[`@]/g, '').slice(0, 80);
+              return '`' + c.sha.slice(0, 10) + '` ' + subject;
+            };
+
+            const noTicket = own.filter(
+              c => !/^See RM #\d+[ \t]*$/m.test(c.commit.message));
+
+            if (noTicket.length > 0 || unread > 0) {
+              let body = 'Thanks for the contribution! A reminder about the commit messages:\n\n';
+              if (noTicket.length > 0) {
+                body += 'These commits have no ticket reference:\n\n' +
+                  noTicket.map(c => '- ' + label(c)).join('\n') + '\n\n' +
+                  'Freeciv tracks changes on Redmine. Please open a ticket at ' +
+                  'https://redmine.freeciv.org/projects/freeciv and add a line ' +
+                  '`See RM #<number>` to each commit message, after the description.\n\n';
+              }
+              if (unread > 0) {
+                body += 'This pull request has ' + pr.commits + ' commits, but the ' +
+                  'API lists only ' + commits.length + ', so the other ' + unread +
+                  ' were not checked.\n\n';
+              }
+              body += 'The commit rules are at https://www.freeciv.org/wiki/Commit_rules .\n';
+              await github.rest.issues.createComment(
+                { ...where, issue_number: pr.number, body });
+            }
+
+            if (noTicket.length > 0) {
+              core.setFailed(noTicket.length +
+                             ' commit(s) without a ticket reference');
+            }
