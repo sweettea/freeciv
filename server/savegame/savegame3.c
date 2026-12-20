@@ -356,8 +356,10 @@ static void sg_load_map(struct loaddata *loading);
 static void sg_save_map(struct savedata *saving);
 static void sg_load_map_tiles(struct loaddata *loading);
 static void sg_load_map_altitude(struct loaddata *loading);
+static void sg_load_map_biomes(struct loaddata *loading);
 static void sg_save_map_tiles(struct savedata *saving);
 static void sg_save_map_altitude(struct savedata *saving);
+static void sg_save_map_biomes(struct savedata *saving);
 static void sg_load_map_tiles_extras(struct loaddata *loading);
 static void sg_save_map_tiles_extras(struct savedata *saving);
 
@@ -2832,6 +2834,8 @@ static void sg_save_counters(struct savedata *saving)
 ****************************************************************************/
 static void sg_load_map(struct loaddata *loading)
 {
+  bool biomes;
+
   /* Check status and return if not OK (sg_success FALSE). */
   sg_check_ret();
 
@@ -2844,6 +2848,9 @@ static void sg_load_map(struct loaddata *loading)
 
   wld.map.altitude_info
     = secfile_lookup_bool_default(loading->file, TRUE, "map.altitude");
+
+  /* Saves made before tiles had biomes, or with none, have no map.biome. */
+  biomes = secfile_lookup_bool_default(loading->file, FALSE, "map.biome");
 
   game.scenario.have_resources
     = secfile_lookup_bool_default(loading->file, TRUE, "map.have_resources");
@@ -2862,6 +2869,9 @@ static void sg_load_map(struct loaddata *loading)
 
     /* Load tiles. */
     sg_load_map_tiles(loading);
+    if (biomes) {
+      sg_load_map_biomes(loading);
+    }
     sg_load_map_startpos(loading);
     sg_load_map_tiles_extras(loading);
 
@@ -2880,6 +2890,9 @@ static void sg_load_map(struct loaddata *loading)
   if (wld.map.altitude_info) {
     sg_load_map_altitude(loading);
   }
+  if (biomes) {
+    sg_load_map_biomes(loading);
+  }
   sg_load_map_startpos(loading);
   sg_load_map_tiles_extras(loading);
   sg_load_map_known(loading);
@@ -2892,6 +2905,8 @@ static void sg_load_map(struct loaddata *loading)
 ****************************************************************************/
 static void sg_save_map(struct savedata *saving)
 {
+  bool biomes = FALSE;
+
   /* Check status and return if not OK (sg_success FALSE). */
   sg_check_ret();
 
@@ -2912,6 +2927,14 @@ static void sg_save_map(struct savedata *saving)
 
   secfile_insert_bool(saving->file, wld.map.altitude_info, "map.altitude");
 
+  whole_map_iterate(&(wld.map), ptile) {
+    if (ptile->biome != 0) {
+      biomes = TRUE;
+      break;
+    }
+  } whole_map_iterate_end;
+  secfile_insert_bool(saving->file, biomes, "map.biome");
+
   /* For debugging purposes only.
    * Do not save it if it's 0 (not known);
    * this confuses people reading this 'document' less than
@@ -2924,6 +2947,9 @@ static void sg_save_map(struct savedata *saving)
   sg_save_map_tiles(saving);
   if (wld.map.altitude_info) {
     sg_save_map_altitude(saving);
+  }
+  if (biomes) {
+    sg_save_map_biomes(saving);
   }
   sg_save_map_startpos(saving);
   sg_save_map_tiles_extras(saving);
@@ -3063,6 +3089,30 @@ static void sg_save_map_altitude(struct savedata *saving)
 
     secfile_insert_str(saving->file, line, "map.alt%04d", y);
   }
+}
+
+/************************************************************************//**
+  Load map tiles biomes, a hex digit each.
+****************************************************************************/
+static void sg_load_map_biomes(struct loaddata *loading)
+{
+  /* Check status and return if not OK (sg_success FALSE). */
+  sg_check_ret();
+
+  LOAD_MAP_CHAR(ch, ptile, ptile->biome = ascii_hex2bin(ch, 0),
+                loading->file, "map.bio%04d");
+}
+
+/************************************************************************//**
+  Save map tiles biomes, a hex digit each.
+****************************************************************************/
+static void sg_save_map_biomes(struct savedata *saving)
+{
+  /* Check status and return if not OK (sg_success FALSE). */
+  sg_check_ret();
+
+  SAVE_MAP_CHAR(ptile, bin2ascii_hex(ptile->biome, 0), saving->file,
+                "map.bio%04d");
 }
 
 /************************************************************************//**

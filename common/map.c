@@ -374,6 +374,7 @@ static void tile_init(struct tile *ptile)
   ptile->claimer  = nullptr;
   ptile->worked   = nullptr; /* No city working here. */
   ptile->altitude = 0;
+  ptile->biome    = 0;
   ptile->spec_sprite = nullptr;
 }
 

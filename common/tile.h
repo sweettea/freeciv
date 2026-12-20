@@ -47,6 +47,14 @@ enum known_type {
 
 #define TILE_INDEX_NONE (-1)
 
+/* A tile's biome is a hint from the map generator (or a scenario) for
+ * drawing: tiles of one region and climate share a value, so that a
+ * tileset can draw them alike, picking for all of them the same of its
+ * alternatives for a terrain. It is a number from 1 to TILE_BIOME_MAX,
+ * or 0 for no hint; it means nothing beyond that tiles sharing it belong
+ * together. Nothing reads it yet. */
+#define TILE_BIOME_MAX 15
+
 struct tile {
   int index; /* Index coordinate of the tile. Used to calculate (x, y) pairs
               * (index_to_map_pos()) and (nat_x, nat_y) pairs
@@ -63,6 +71,7 @@ struct tile {
   struct player *extras_owner;
   struct tile *claimer;
   int altitude;
+  int biome;                            /* 0 for no hint; see below */
   char *label;                          /* nullptr for no label */
   char *spec_sprite;
 };

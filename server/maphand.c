@@ -574,6 +574,7 @@ void send_tile_info(struct conn_list *dest, struct tile *ptile,
       }
 
       info.altitude = ptile->altitude;
+      info.biome = ptile->biome;
 
       send_packet_tile_info(pconn, &info);
     } else if (pplayer != nullptr && known) {
@@ -611,6 +612,7 @@ void send_tile_info(struct conn_list *dest, struct tile *ptile,
       }
 
       info.altitude = ptile->altitude;
+      info.biome = ptile->biome;
 
       send_packet_tile_info(pconn, &info);
     } else if (send_unknown) {
@@ -630,6 +632,7 @@ void send_tile_info(struct conn_list *dest, struct tile *ptile,
       info.label[0] = '\0';
 
       info.altitude = 0;
+      info.biome = 0;
 
       send_packet_tile_info(pconn, &info);
     }

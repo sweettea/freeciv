@@ -3324,6 +3324,7 @@ void handle_tile_info(const struct packet_tile_info *packet)
   }
 
   ptile->altitude = packet->altitude;
+  ptile->biome = packet->biome;
 
   if (packet->placing < 0) {
     if (ptile->placing != nullptr) {

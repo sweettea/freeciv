@@ -999,6 +999,7 @@ struct tile *tile_virtual_new(const struct tile *ptile)
   vtile->extras_owner = nullptr;
   vtile->claimer = nullptr;
   vtile->altitude = 0;
+  vtile->biome = 0;
   vtile->spec_sprite = nullptr;
 
   if (ptile != nullptr) {
@@ -1020,6 +1021,7 @@ struct tile *tile_virtual_new(const struct tile *ptile)
     vtile->extras_owner = ptile->extras_owner;
     vtile->claimer = ptile->claimer;
     vtile->altitude = ptile->altitude;
+    vtile->biome = ptile->biome;
     vtile->spec_sprite = nullptr;
   }
 
