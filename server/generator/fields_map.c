@@ -348,14 +348,15 @@ static const struct field_shape rock_shape = { 3, 0.6, 0.5 };
  * came and went, while the coasts are as young as the sea level, which
  * has stood where it is for some thousands; and much of what does come
  * down is mud carried out to deep water. So the share is of the order of
- * a thousandth to a hundredth. It is a volume: filling a sea tile takes
- * its depth below the shore, so a delta reaches far over a shallow shelf
- * and stops where the floor drops away, and a river from the ranges,
- * which cut deeper, builds more than one from the plains. Within that
- * range the share is chosen so that the largest deltas cover about what
- * they do on Earth: those of the Nile and the Mississippi about 1% of
- * their basins, that of the Ganges and Brahmaputra, fed by the
- * Himalayas, about 6%. */
+ * a thousandth to a hundredth. Where a stream is flatter than its graded
+ * slope, some of it settles as a floodplain; the rest reaches the sea or
+ * a lake. It is a volume: filling a sea tile takes its depth below the
+ * shore, so a delta reaches far over a shallow shelf and stops where the
+ * floor drops away, and a river from the ranges, which cut deeper, builds
+ * more than one from the plains. Within that range the share is chosen so
+ * that the largest deltas cover about what they do on Earth: those of the
+ * Nile and the Mississippi about 1% of their basins, that of the Ganges
+ * and Brahmaputra, fed by the Himalayas, about 6%. */
 #define FIELDS_SEDIMENT_SHARE 0.005
 
 /* A mouth whose sediment fills fewer tiles than this builds nothing, and
@@ -448,6 +449,9 @@ struct fields_world {
   float *valley;         /* Land draining through the tile, in tiles, as
                           * the valleys were cut */
   float *cut;            /* How deep the water cut the tile's valley */
+  float *load;           /* Sediment passing on from the tile, or reaching
+                          * the sea or a lake there */
+  float *laid;           /* Sediment settled on the tile's floodplain */
   float river_flow;      /* Flow at which a river begins */
   int *down;             /* Where the tile's water goes, or -1 */
   int *order;            /* Land reached by the flood, sea-most first */
@@ -521,6 +525,8 @@ static void world_init(struct fields_world *w)
   w->flow = fc_malloc(sizeof(*w->flow) * w->n);
   w->valley = fc_calloc(w->n, sizeof(*w->valley));
   w->cut = fc_calloc(w->n, sizeof(*w->cut));
+  w->load = fc_calloc(w->n, sizeof(*w->load));
+  w->laid = fc_calloc(w->n, sizeof(*w->laid));
   w->down = fc_malloc(sizeof(*w->down) * w->n);
   w->order = fc_malloc(sizeof(*w->order) * w->n);
   w->elev = fc_malloc(sizeof(*w->elev) * w->n);
@@ -607,6 +613,8 @@ static void world_free(struct fields_world *w)
   free(w->flow);
   free(w->valley);
   free(w->cut);
+  free(w->load);
+  free(w->laid);
   free(w->down);
   free(w->order);
   free(w->elev);
@@ -1101,6 +1109,11 @@ static bool route_water(struct fields_world *w, const float *height,
     course the water takes (fields_grade()), by the land that drains
     through it, so ranges get gaps where rivers cross them and spurs
     between their valleys;
+  - a share of what was cut is carried down again, and where a stream
+    is flatter than its graded slope some settles on it and its low
+    banks (fields_floodplain()): level ground beside the river, with no
+    relief of the ranges left, watered by it; the rest reaches the sea
+    or a lake, for the coasts (make_coasts());
   - rivers are laid where today's rain gathered along those courses
     passes a river's worth (FIELDS_RIVER_SOURCE). The lakes were decided
     with the sea (make_elevation()) and are not cut.
@@ -1124,6 +1137,7 @@ static bool make_water(struct fields_world *w)
   bool *sea = fc_malloc(sizeof(*sea) * w->n);
   float *fine = fc_calloc(w->n, sizeof(*fine));
   float *unworn = fc_malloc(sizeof(*unworn) * w->n);
+  float *sediment;
   bool *dry_land;
   bool ok = TRUE;
   int pass, i, k;
@@ -1200,22 +1214,48 @@ static bool make_water(struct fields_world *w)
                  FIELDS_GRADE_SLOPE, FIELDS_CONCAVITY, valley,
                  FIELDS_LAND_FLOOR, w->lake);
 
+    /* What the water carried away, and the share of it still on its way
+     * (FIELDS_SEDIMENT_SHARE): where a stream is flatter
+     * than its graded slope, some settles as its floodplain
+     * (fields_floodplain()), and the rest reaches the sea or a lake
+     * (w->load), to build deltas (make_coasts()). */
+    dry_land = fc_malloc(sizeof(*dry_land) * w->n);
+    sediment = fc_malloc(sizeof(*sediment) * w->n);
+    for (i = 0; i < w->n; i++) {
+      dry_land[i] = !w->water[i] && !w->ice[i];
+      w->cut[i] = dry_land[i] ? MAX(0.0, unworn[i] - w->raw[i]) : 0.0;
+      sediment[i] = FIELDS_SEDIMENT_SHARE * w->cut[i];
+    }
+    fields_floodplain(w->adj, w->raw, dry_land, sediment, w->valley,
+                      w->down, w->order, w->reached, w->n,
+                      FIELDS_GRADE_SLOPE, FIELDS_CONCAVITY, valley, w->lake,
+                      w->load, w->laid);
+    {
+      double carried = 0.0, laid = 0.0;
+      int plain = 0;
+
+      for (i = 0; i < w->n; i++) {
+        carried += sediment[i];
+        laid += w->laid[i];
+        plain += w->laid[i] > 0.0;
+      }
+      log_verbose("FIELDS: floodplains: %d tiles, %.1f%% of the sediment",
+                  plain, carried > 0.0 ? 100.0 * laid / carried : 0.0);
+    }
+    free(sediment);
+
     /* Hills and mountains are rugged land: what counts is how far land
      * stands above the water it drains to, not above the sea. A basin
      * that drains to a lake high among ranges is level country around
      * it, though high. The same holds of the land before the water. */
     fields_base_levels(w->down, w->order, w->reached, w->n, w->lake,
                        w->raw, w->filled);
-    dry_land = fc_malloc(sizeof(*dry_land) * w->n);
     for (i = 0; i < w->n; i++) {
       float drop = w->filled[i];
 
-      dry_land[i] = !w->water[i] && !w->ice[i];
       drop += dry_land[i] ? fine[i] : 0.0;
       w->raw[i] -= drop;
       unworn[i] -= drop;
-      /* What the water carried away, for the coasts (make_coasts()). */
-      w->cut[i] = dry_land[i] ? MAX(0.0, unworn[i] - w->raw[i]) : 0.0;
     }
 
     /* Rugged land is what the ranges' relief still makes of it once the
@@ -1237,10 +1277,19 @@ static bool make_water(struct fields_world *w)
      * high ground by its own relief left, so they follow the crest
      * where it stands, with hills on its flanks and in its gaps. */
     fields_relief_left(w->relief, unworn, w->raw, w->n, w->peak);
+    for (i = 0; i < w->n; i++) {
+      /* A floodplain is what its river laid over the rock: none of the
+       * ranges' relief is left there, and the country beside it does
+       * not lift it into high ground. */
+      w->peak[i] = w->laid[i] > 0.0 ? 0.0 : w->peak[i];
+    }
     memcpy(unworn, w->peak, sizeof(*unworn) * w->n);
     ok = fields_smooth(&w->grid, 1, unworn)
-         && fields_smooth(&w->grid, 1, w->raw)
-         && fields_rank_by(unworn, w->raw, dry_land, w->n, w->height);
+         && fields_smooth(&w->grid, 1, w->raw);
+    for (i = 0; ok && i < w->n; i++) {
+      unworn[i] = w->laid[i] > 0.0 ? 0.0 : unworn[i];
+    }
+    ok = ok && fields_rank_by(unworn, w->raw, dry_land, w->n, w->height);
     for (i = 0; ok && i < w->n; i++) {
       dry_land[i] = dry_land[i]
                     && (w->height[i]
@@ -1587,13 +1636,14 @@ static bool wear_coasts(struct fields_world *w, const float *rock,
   (fields_current()). The sediment of each tile's valley (w->cut) is
   carried down the water's way to the sea (a lake keeps what reaches it,
   as does a body of water too small to be anything but a lake, and no
-  delta leaves a sea that small), and FIELDS_SEDIMENT_SHARE of it builds
-  new land at the mouth, a tile for its depth below the shore, if that is
-  at least FIELDS_DELTA_MIN tiles: out into calm water as a delta, over
-  the shallows and no further than the floor drops away, or along the
-  shore with the current where the sea is rough (fields_deposit()). New
-  land takes the climate of the land it was built from, with the river's
-  water, and is lowland. A river runs on across its delta to the sea
+  delta leaves a sea that small), and what of FIELDS_SEDIMENT_SHARE of it
+  the floodplains did not keep (make_water()) builds new land at the
+  mouth, a tile for its depth below the shore, if that is at least
+  FIELDS_DELTA_MIN tiles: out into calm water as a delta, over the
+  shallows and no further than the floor drops away, or along the shore
+  with the current where the sea is rough (fields_deposit()). New land
+  takes the climate of the land it was built from, with the river's water,
+  and is lowland. A river runs on across its delta to the sea
   (fields_channels()).
 
   'landmass' is the land's share of the map, and the shore was set to
@@ -1621,9 +1671,7 @@ static bool make_coasts(struct fields_world *w)
   float *energy = fc_malloc(sizeof(*energy) * n);
   float *cur_x = fc_malloc(sizeof(*cur_x) * n);
   float *cur_y = fc_malloc(sizeof(*cur_y) * n);
-  float *load = fc_malloc(sizeof(*load) * n);
   float *depth = fc_malloc(sizeof(*depth) * n);
-  int *down = fc_malloc(sizeof(*down) * n);
   int *feeder = fc_malloc(sizeof(*feeder) * n);
   int *dist = fc_malloc(sizeof(*dist) * n);
   int *inland = fc_malloc(sizeof(*inland) * n);
@@ -1644,8 +1692,6 @@ static bool make_coasts(struct fields_world *w)
                * MAX(0.0, w->sea - w->elev[i]) / MAX(1.0 - w->sea, 1e-6)
                + FIELDS_LAND_FLOOR;
     any_ice = any_ice || w->ice[i];
-    /* A lake keeps the sediment that reaches it. */
-    down[i] = w->lake[i] ? -1 : w->down[i];
     feeder[i] = -1;
     flowing[i] = w->river[i] != nullptr;
   }
@@ -1660,7 +1706,6 @@ static bool make_coasts(struct fields_world *w)
   if (ok) {
     fields_current(&w->plane, w->adj, sea, w->wind_x, w->wind_y, cur_x,
                    cur_y);
-    fields_accumulate(down, w->order, w->reached, w->cut, n, load);
 
     /* Each mouth's river, the one carrying most water into it. Water a
      * river flows into is not built on, but by that river's own delta. */
@@ -1681,8 +1726,8 @@ static bool make_coasts(struct fields_world *w)
     for (i = 0; i < n; i++) {
       open[i] = sea[i] && !fed[i]
                 && (!any_ice || dist[i] > FIELDS_POLE_STRAIT);
-      if (feeder[i] >= 0 && load[i] > 0.0) {
-        mouths[sources].score = FIELDS_SEDIMENT_SHARE * load[i];
+      if (feeder[i] >= 0 && w->load[i] > 0.0) {
+        mouths[sources].score = w->load[i];
         mouths[sources].index = i;
         sources++;
       }
@@ -1802,8 +1847,6 @@ static bool make_coasts(struct fields_world *w)
   free(energy);
   free(cur_x);
   free(cur_y);
-  free(load);
-  free(down);
   free(feeder);
   free(dist);
   free(inland);
@@ -1861,6 +1904,10 @@ static struct terrain *land_terrain(const struct fields_world *w, int i,
   float watered = MAX(CLIP(0.0, w->flow[i] / w->river_flow, 1.0),
                       CLIP(0.0, w->valley[i]
                                 / (FIELDS_RIVER_SOURCE * w->scale), 1.0));
+
+  if (w->laid[i] > 0.0) {
+    watered = 1.0;               /* A floodplain, watered by its river */
+  }
   float dry = (FIELDS_DRY * w->warmth[i]
                + FIELDS_DRAINAGE_DRYING * (w->drain[i] - 0.5))
               * (1.0 - watered);
