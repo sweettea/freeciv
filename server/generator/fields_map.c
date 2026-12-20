@@ -310,6 +310,90 @@ static const struct fields_rain_params rain_params = {
 #define FIELDS_SHORE_STEPS 8
 #define FIELDS_SHORE_TOLERANCE 0.002
 
+/* Rock: hard and soft stretches a few tiles long, so that where waves
+ * strike a coast they cut bays into the soft rock and leave the hard
+ * standing as headlands between them (make_coasts()). The softest
+ * FIELDS_SOFT_ROCK of the land (clay, sand, chalk) gives way to the
+ * waves; the rest stands. */
+static const struct field_shape rock_shape = { 3, 0.6, 0.5 };
+#define FIELDS_SOFT_ROCK 0.5
+
+/* Passes of spreading the waves' energy (fields_waves()): waves bend a
+ * tile or two round a headland and into a bay. */
+#define FIELDS_WAVE_SPREAD 2
+
+/* The share of what the water cut from the valleys that is still on its
+ * way down: the valleys were cut over millions of years of climates that
+ * came and went, while the coasts are as young as the sea level, which
+ * has stood where it is for some thousands; and much of what does come
+ * down is mud carried out to deep water. So the share is of the order of
+ * a thousandth to a hundredth. It is a volume: filling a sea tile takes
+ * its depth below the shore, so a delta reaches far over a shallow shelf
+ * and stops where the floor drops away, and a river from the ranges,
+ * which cut deeper, builds more than one from the plains. Within that
+ * range the share is chosen so that the largest deltas cover about what
+ * they do on Earth: those of the Nile and the Mississippi about 1% of
+ * their basins, that of the Ganges and Brahmaputra, fed by the
+ * Himalayas, about 6%. */
+#define FIELDS_SEDIMENT_SHARE 0.005
+
+/* A mouth whose sediment fills fewer tiles than this builds nothing, and
+ * its sediment goes out to deep water: one or two tiles only fill the
+ * mouth beside its banks, a nick in the shore line that reads as a dash,
+ * not a delta. Three is the least that reaches out past both banks. A
+ * chosen number, for the look of a coarse map: the volume alone gives
+ * many such dashes. */
+#define FIELDS_DELTA_MIN 3
+
+/* How sediment spreads from a mouth (fields_deposit()): a tile's cost is
+ * its distance from the mouth, so a delta grows out from it, and filling
+ * it takes its depth of the load. Water as rough as the open sea makes it
+ * three times dearer, so sediment settles near the shore and in the lee.
+ * Where the waves are rough, a tile down the current from the mouth costs
+ * half one across it, and one up it half as much again, so the drift draws
+ * the delta along the shore. A tile out along the way the river's flow
+ * leaves its mouth (its last step, turned seaward by the shore) costs, in
+ * still water, 0.4 of one across it: the flow carries its sediment out as
+ * far as the waves let it, so a calm sea gets a long lobe (the
+ * Mississippi's), a rougher one a broad fan (the Nile's), a rough one a
+ * point drawn along the shore. */
+static const struct fields_settling settling = {
+  .surf = 2.0, .drift = 0.5, .jet = 0.6, .least = FIELDS_DELTA_MIN
+};
+
+/* The sea takes its share of the coast in this many passes, finding the
+ * waves again after each, so that a cut into soft rock deepens into a
+ * bay until the bay is sheltered. */
+#define FIELDS_WEAR_PASSES 4
+
+/* The sea wears only coasts whose surf is at least this share of the
+ * open sea's, so the calm water of a sheltered bay or strait cuts
+ * nothing. On the coasts it wears, the rock, not the waves, decides
+ * where the coast gives way (bays where it is soft, headlands where it
+ * is hard); ordered by the waves, the cuts would go to the tip of every
+ * point the waves strike from three sides, and leave the coast combed
+ * straight. */
+#define FIELDS_ROUGH_SURF 0.1
+
+/* The sea cuts no further than this many tiles behind the coast that the
+ * sea level drew: cliffs retreat only so far in the time the sea has
+ * stood where it is. Deeper, the rock must be softer, so a cut is
+ * deepest where the rock is softest. */
+#define FIELDS_WEAR_DEPTH 2
+
+/* A bay once begun shelters its own shore and turns the waves onto the
+ * headlands either side, which waves a tile across cannot see: so the
+ * sea takes no more than FIELDS_BAY_TILES within FIELDS_BAY_REACH steps
+ * of each other, and a long soft shore becomes bays between headlands,
+ * not a coast cut back in a row. */
+#define FIELDS_BAY_TILES 4
+#define FIELDS_BAY_REACH 3
+
+/* Nor does it take more than this share of any landmass: a small island
+ * stands in the open sea where the waves are strongest, and would
+ * otherwise be the first land lost, though it is a city's only land. */
+#define FIELDS_WEAR_SHARE 0.1
+
 /* The world being built, as plain arrays indexed by tile index. */
 struct fields_world {
   int n;
@@ -342,10 +426,13 @@ struct fields_world {
   float *flow;           /* Water flowing through the tile */
   float *valley;         /* Land draining through the tile, in tiles, as
                           * the valleys were cut */
+  float *cut;            /* How deep the water cut the tile's valley */
   float river_flow;      /* Flow at which a river begins */
   int *down;             /* Where the tile's water goes, or -1 */
   int *order;            /* Land reached by the flood, sea-most first */
   int reached;           /* Length of order[] */
+  float *wind_x, *wind_y; /* The way the wind blows, on the plane */
+  int *upwind;           /* Tile the wind comes from, or -1 */
   float *rain;           /* Rainfall, ranked over the land, then shifted
                           * by 'wetness' */
   float *drain;          /* Drainage, ranked over the land */
@@ -412,6 +499,7 @@ static void world_init(struct fields_world *w)
   w->filled = fc_malloc(sizeof(*w->filled) * w->n);
   w->flow = fc_malloc(sizeof(*w->flow) * w->n);
   w->valley = fc_calloc(w->n, sizeof(*w->valley));
+  w->cut = fc_calloc(w->n, sizeof(*w->cut));
   w->down = fc_malloc(sizeof(*w->down) * w->n);
   w->order = fc_malloc(sizeof(*w->order) * w->n);
   w->elev = fc_malloc(sizeof(*w->elev) * w->n);
@@ -422,6 +510,9 @@ static void world_init(struct fields_world *w)
   w->relief = fc_calloc(w->n, sizeof(*w->relief));
   w->temp = fc_malloc(sizeof(*w->temp) * w->n);
   w->warmth = fc_malloc(sizeof(*w->warmth) * w->n);
+  w->wind_x = fc_malloc(sizeof(*w->wind_x) * w->n);
+  w->wind_y = fc_malloc(sizeof(*w->wind_y) * w->n);
+  w->upwind = fc_malloc(sizeof(*w->upwind) * w->n);
   w->rain = fc_malloc(sizeof(*w->rain) * w->n);
   w->drain = fc_malloc(sizeof(*w->drain) * w->n);
   w->wild = fc_malloc(sizeof(*w->wild) * w->n);
@@ -494,6 +585,7 @@ static void world_free(struct fields_world *w)
   free(w->filled);
   free(w->flow);
   free(w->valley);
+  free(w->cut);
   free(w->down);
   free(w->order);
   free(w->elev);
@@ -504,6 +596,9 @@ static void world_free(struct fields_world *w)
   free(w->relief);
   free(w->temp);
   free(w->warmth);
+  free(w->wind_x);
+  free(w->wind_y);
+  free(w->upwind);
   free(w->rain);
   free(w->drain);
   free(w->wild);
@@ -808,13 +903,14 @@ static float prevailing_wind(int colat)
   east-west; each tile's upwind neighbour follows it
   (fields_upwind()). It is laid on the same plane as the noise and uses
   the map's own neighbour table, so it works on every topology and wrap.
+  The wind is kept in the world, for the waves at the coasts.
 **************************************************************************/
 static bool make_rain_shadow(struct fields_world *w, const bool *land,
                              float *out)
 {
-  int *upwind = fc_malloc(sizeof(*upwind) * w->n);
-  float *wind_x = fc_malloc(sizeof(*wind_x) * w->n);
-  float *wind_y = fc_malloc(sizeof(*wind_y) * w->n);
+  int *upwind = w->upwind;
+  float *wind_x = w->wind_x;
+  float *wind_y = w->wind_y;
   bool ok = make_field(w, &wind_shape, wind_x)
             && make_field(w, &wind_shape, wind_y);
 
@@ -840,9 +936,6 @@ static bool make_rain_shadow(struct fields_world *w, const bool *land,
                                 &w->weather, out)
        && fields_smooth(&w->grid, FIELDS_SHADOW_BLEND, out)
        && fields_rank(out, land, w->n, out);
-  free(upwind);
-  free(wind_x);
-  free(wind_y);
 
   return ok;
 }
@@ -1100,6 +1193,8 @@ static bool make_water(struct fields_world *w)
       drop += dry_land[i] ? fine[i] : 0.0;
       w->raw[i] -= drop;
       unworn[i] -= drop;
+      /* What the water carried away, for the coasts (make_coasts()). */
+      w->cut[i] = dry_land[i] ? MAX(0.0, unworn[i] - w->raw[i]) : 0.0;
     }
 
     /* Rugged land is what the ranges' relief still makes of it once the
@@ -1191,6 +1286,516 @@ static bool make_water(struct fields_world *w)
   return TRUE;
 }
 
+/* A tile and a score, for ordering. */
+struct coast_tile {
+  float score;
+  int index;
+};
+
+/**********************************************************************//**
+  Order by score, highest first, then by index.
+**************************************************************************/
+static int coast_tile_cmp(const void *a, const void *b)
+{
+  const struct coast_tile *ca = a, *cb = b;
+
+  if (ca->score != cb->score) {
+    return ca->score > cb->score ? -1 : 1;
+  }
+
+  return ca->index - cb->index;
+}
+
+/**********************************************************************//**
+  The bodies of water that are not lakes, joined by any step: body[i] is
+  the first tile of i's body, or -1 for land and lakes, and size[] of
+  that first tile is its number of tiles.
+**************************************************************************/
+static void water_bodies(const struct fields_world *w, int *body, int *size)
+{
+  int *queue = fc_malloc(sizeof(*queue) * w->n);
+  int i;
+
+  for (i = 0; i < w->n; i++) {
+    body[i] = -1;
+  }
+  for (i = 0; i < w->n; i++) {
+    int head = 0, tail = 0;
+
+    if (body[i] >= 0 || !w->water[i] || w->lake[i]) {
+      continue;
+    }
+    body[i] = i;
+    queue[tail++] = i;
+    while (head < tail) {
+      int t = queue[head++], d;
+
+      for (d = 0; d < FIELDS_DIRS; d++) {
+        int j = w->adj[t * FIELDS_DIRS + d];
+
+        if (j >= 0 && body[j] < 0 && w->water[j] && !w->lake[j]) {
+          body[j] = i;
+          queue[tail++] = j;
+        }
+      }
+    }
+    size[i] = tail;
+  }
+  free(queue);
+}
+
+/**********************************************************************//**
+  The sea that waves cross: water that is not a lake (lake shores stay as
+  the lakes made them) and not frozen (sea ice damps the waves). A body
+  of water no larger than the ruleset's lake_max_size is a lake too,
+  though it lies below the shore: regenerate_lakes() will make it one.
+  Such bodies are marked in small[], if given.
+**************************************************************************/
+static void wave_sea(const struct fields_world *w, bool *sea, bool *small)
+{
+  int *body = fc_malloc(sizeof(*body) * w->n);
+  int *size = fc_malloc(sizeof(*size) * w->n);
+  int i;
+
+  water_bodies(w, body, size);
+  for (i = 0; i < w->n; i++) {
+    bool lake = body[i] >= 0
+                && size[body[i]] <= terrain_control.lake_max_size;
+
+    sea[i] = body[i] >= 0 && !lake && w->temp[i] != TT_FROZEN;
+    if (small != nullptr) {
+      small[i] = lake;
+    }
+  }
+  free(body);
+  free(size);
+}
+
+/**********************************************************************//**
+  Whether the sea may take land tile i: lowland (high ground is hard rock
+  and stands as cliffs), not frozen, not ice, not land just built, with no
+  river (a river's mouth is fed by its own sediment) and no lake beside
+  it, nor a body of water small enough to be one (small[]); and taking it
+  leaves no land beside it alone, which would be drowned as a tiny island.
+**************************************************************************/
+static bool may_wear(const struct fields_world *w, int i, const bool *built,
+                     const bool *small)
+{
+  int d, e;
+
+  if (w->water[i] || w->ice[i] || built[i] || w->river[i] != nullptr
+      || w->temp[i] == TT_FROZEN
+      || w->height[i] > 1.0 - wld.map.server.steepness / 100.0) {
+    return FALSE;
+  }
+  for (d = 0; d < FIELDS_DIRS; d++) {
+    int j = w->adj[i * FIELDS_DIRS + d];
+    bool other = FALSE;
+
+    if (j >= 0 && (w->lake[j] || small[j])) {
+      return FALSE;
+    }
+    if (j < 0 || w->water[j]) {
+      continue;
+    }
+    for (e = 0; e < FIELDS_DIRS && !other; e++) {
+      int k = w->adj[j * FIELDS_DIRS + e];
+
+      other = k >= 0 && k != i && !w->water[k];
+    }
+    if (!other) {
+      return FALSE;
+    }
+  }
+
+  return TRUE;
+}
+
+/**********************************************************************//**
+  The sea takes up to 'target' tiles of land where its waves are rough
+  (FIELDS_ROUGH_SURF), the softest rock first: rock[] is ranked over the
+  land, and a tile is worn if it is below FIELDS_SOFT_ROCK, and softer
+  the further it lies behind the first coast (inland[] steps, up to
+  FIELDS_WEAR_DEPTH). No more than FIELDS_WEAR_SHARE of any landmass is
+  taken, nor more than FIELDS_BAY_TILES within FIELDS_BAY_REACH steps of
+  any tile. It works in FIELDS_WEAR_PASSES passes, finding the waves
+  again after each: a cut into soft rock opens the coast behind it, and
+  deepens into a bay until the bay, ringed by land, is too calm to cut.
+  Hard rock between stands as headlands. Returns FALSE only if memory
+  runs out; *worn is the number taken.
+**************************************************************************/
+static bool wear_coasts(struct fields_world *w, const float *rock,
+                        const int *inland, const bool *built, int target,
+                        int *worn)
+{
+  bool *sea = fc_malloc(sizeof(*sea) * w->n);
+  bool *small = fc_malloc(sizeof(*small) * w->n);
+  float *energy = fc_malloc(sizeof(*energy) * w->n);
+  float *surf = fc_malloc(sizeof(*surf) * w->n);
+  struct coast_tile *cand = fc_malloc(sizeof(*cand) * w->n);
+  int *label = fc_malloc(sizeof(*label) * w->n);
+  int *spare = fc_calloc(w->n, sizeof(*spare));
+  int *queue = fc_malloc(sizeof(*queue) * w->n);
+  int *near = fc_calloc(w->n, sizeof(*near));
+  int *seen = fc_malloc(sizeof(*seen) * w->n);
+  int *step = fc_malloc(sizeof(*step) * w->n);
+  bool ok = TRUE;
+  int walks = 0, pass, i, k;
+
+  /* Each landmass, and how many of its tiles the sea may take. */
+  for (i = 0; i < w->n; i++) {
+    label[i] = -1;
+    seen[i] = -1;
+  }
+  for (i = 0; i < w->n; i++) {
+    int head = 0, tail = 0;
+
+    if (w->water[i] || label[i] >= 0) {
+      continue;
+    }
+    label[i] = i;
+    queue[tail++] = i;
+    while (head < tail) {
+      int t = queue[head++], d;
+
+      for (d = 0; d < FIELDS_DIRS; d++) {
+        int j = w->adj[t * FIELDS_DIRS + d];
+
+        if (j >= 0 && !w->water[j] && label[j] < 0) {
+          label[j] = i;
+          queue[tail++] = j;
+        }
+      }
+    }
+    spare[i] = tail * FIELDS_WEAR_SHARE;
+  }
+
+  *worn = 0;
+  for (pass = 0; ok && pass < FIELDS_WEAR_PASSES && *worn < target;
+       pass++) {
+    int left = FIELDS_WEAR_PASSES - pass;
+    int want = (target - *worn + left - 1) / left, m = 0;
+
+    wave_sea(w, sea, small);
+    ok = fields_waves(&w->grid, w->upwind, sea, w->weather.reach,
+                      FIELDS_WAVE_SPREAD, energy);
+    if (!ok) {
+      break;
+    }
+    fields_surf(&w->plane, w->adj, sea, energy, w->wind_x, w->wind_y,
+                surf);
+    for (i = 0; i < w->n; i++) {
+      /* Deeper behind the first coast, the rock must be softer. */
+      float soft = FIELDS_SOFT_ROCK * (FIELDS_WEAR_DEPTH + 1 - inland[i])
+                   / FIELDS_WEAR_DEPTH;
+
+      if (surf[i] >= FIELDS_ROUGH_SURF && rock[i] < soft
+          && spare[label[i]] > 0
+          && near[i] < FIELDS_BAY_TILES && may_wear(w, i, built, small)) {
+        /* On a rough coast the rock decides: cuts centre on the
+         * softest and leave the edges of a soft stretch standing. */
+        cand[m].score = FIELDS_SOFT_ROCK - rock[i];
+        cand[m].index = i;
+        m++;
+      }
+    }
+    qsort(cand, m, sizeof(*cand), coast_tile_cmp);
+
+    /* One taken can leave a neighbour alone: ask again for each. */
+    for (k = 0; k < m && want > 0; k++) {
+      i = cand[k].index;
+      if (spare[label[i]] > 0 && may_wear(w, i, built, small)) {
+        int head = 0, tail = 0, full = 0;
+
+        /* The tiles within the bay's reach, and whether one of them has
+         * its bay already. */
+        seen[i] = ++walks;
+        step[i] = 0;
+        queue[tail++] = i;
+        while (head < tail) {
+          int t = queue[head++], d;
+
+          full += near[t] >= FIELDS_BAY_TILES;
+          for (d = 0; step[t] < FIELDS_BAY_REACH && d < FIELDS_DIRS; d++) {
+            int j = w->adj[t * FIELDS_DIRS + d];
+
+            if (j >= 0 && seen[j] != walks) {
+              seen[j] = walks;
+              step[j] = step[t] + 1;
+              queue[tail++] = j;
+            }
+          }
+        }
+        if (full > 0) {
+          continue;
+        }
+        for (head = 0; head < tail; head++) {
+          near[queue[head]]++;
+        }
+        spare[label[i]]--;
+        w->water[i] = TRUE;
+        w->elev[i] = w->sea;            /* The shallowest sea */
+        (*worn)++;
+        want--;
+      }
+    }
+  }
+  free(sea);
+  free(small);
+  free(energy);
+  free(surf);
+  free(cand);
+  free(label);
+  free(spare);
+  free(queue);
+  free(near);
+  free(seen);
+  free(step);
+
+  return ok;
+}
+
+/**********************************************************************//**
+  The coasts: what the water cut from the valleys is put down where the
+  rivers meet the sea, and the sea takes as much where its waves strike
+  soft rock.
+
+  The waves are the wind's (fields_waves(), fields_surf()): they grow over
+  open water and strike the coasts the wind blows onto. The surface
+  current is the wind's too, turned along the shore beside the land
+  (fields_current()). The sediment of each tile's valley (w->cut) is
+  carried down the water's way to the sea (a lake keeps what reaches it,
+  as does a body of water too small to be anything but a lake, and no
+  delta leaves a sea that small), and FIELDS_SEDIMENT_SHARE of it builds
+  new land at the mouth, a tile for its depth below the shore, if that is
+  at least FIELDS_DELTA_MIN tiles: out into calm water as a delta, over
+  the shallows and no further than the floor drops away, or along the
+  shore with the current where the sea is rough (fields_deposit()). New
+  land takes the climate of the land it was built from, with the river's
+  water, and is lowland. A river runs on across its delta to the sea
+  (fields_channels()).
+
+  'landmass' is the land's share of the map, and the shore was set to
+  meet it, so the sea takes as many tiles as were built (wear_coasts()),
+  and if it finds fewer it may take, the last built go back to the sea:
+  the coasts change the land's shape, never its amount. Nothing is built
+  within FIELDS_POLE_STRAIT of polar ice, so the strait 'separatepoles'
+  keeps is as the ice left it, nor on water a river already flows into,
+  nor at a mouth beside a larger river's delta, or where the river
+  carried on would close a ring with a river running along the coast
+  (fields_square()). Returns FALSE only if memory runs out.
+**************************************************************************/
+static bool make_coasts(struct fields_world *w)
+{
+  int n = w->n;
+  bool *sea = fc_malloc(sizeof(*sea) * n);
+  bool *ground = fc_malloc(sizeof(*ground) * n);
+  bool *fed = fc_calloc(n, sizeof(*fed));
+  bool *flowing = fc_malloc(sizeof(*flowing) * n);
+  bool *mouthed = fc_calloc(n, sizeof(*mouthed));
+  bool *open = fc_malloc(sizeof(*open) * n);
+  bool *built = fc_calloc(n, sizeof(*built));
+  bool *channel = fc_calloc(n, sizeof(*channel));
+  float *rock = fc_malloc(sizeof(*rock) * n);
+  float *energy = fc_malloc(sizeof(*energy) * n);
+  float *cur_x = fc_malloc(sizeof(*cur_x) * n);
+  float *cur_y = fc_malloc(sizeof(*cur_y) * n);
+  float *load = fc_malloc(sizeof(*load) * n);
+  float *depth = fc_malloc(sizeof(*depth) * n);
+  int *down = fc_malloc(sizeof(*down) * n);
+  int *feeder = fc_malloc(sizeof(*feeder) * n);
+  int *dist = fc_malloc(sizeof(*dist) * n);
+  int *inland = fc_malloc(sizeof(*inland) * n);
+  int *parent = fc_malloc(sizeof(*parent) * n);
+  int *settled = fc_malloc(sizeof(*settled) * n);
+  int *root = fc_malloc(sizeof(*root) * n);
+  struct fields_mouth *river_mouth = fc_malloc(sizeof(*river_mouth) * n);
+  struct coast_tile *mouths = fc_malloc(sizeof(*mouths) * n);
+  bool any_ice = FALSE, ok;
+  int sources = 0, count = 0, worn = 0, deltas = 0, i, k;
+
+  for (i = 0; i < n; i++) {
+    ground[i] = !w->water[i] && !w->ice[i];
+    /* The sea floor is the land's height carried on below the shore: its
+     * height above the shore, as set_shore() takes it, falls below 0.
+     * New land is filled to the least height land has. */
+    depth[i] = (1.0 - FIELDS_RELIEF_WEIGHT)
+               * MAX(0.0, w->sea - w->elev[i]) / MAX(1.0 - w->sea, 1e-6)
+               + FIELDS_LAND_FLOOR;
+    any_ice = any_ice || w->ice[i];
+    /* A lake keeps the sediment that reaches it. */
+    down[i] = w->lake[i] ? -1 : w->down[i];
+    feeder[i] = -1;
+    flowing[i] = w->river[i] != nullptr;
+  }
+  wave_sea(w, sea, nullptr);
+  ok = make_field(w, &rock_shape, rock)
+       && fields_rank(rock, ground, n, rock)
+       && fields_waves(&w->grid, w->upwind, sea, w->weather.reach,
+                       FIELDS_WAVE_SPREAD, energy)
+       && fields_distance(&w->grid, sea, FIELDS_WEAR_DEPTH, inland)
+       && (!any_ice
+           || fields_distance(&w->grid, w->ice, FIELDS_POLE_STRAIT, dist));
+  if (ok) {
+    fields_current(&w->plane, w->adj, sea, w->wind_x, w->wind_y, cur_x,
+                   cur_y);
+    fields_accumulate(down, w->order, w->reached, w->cut, n, load);
+
+    /* Each mouth's river, the one carrying most water into it. Water a
+     * river flows into is not built on, but by that river's own delta. */
+    for (k = 0; k < w->reached; k++) {
+      int m;
+
+      i = w->order[k];
+      m = w->down[i];
+      if (m < 0 || !w->water[m] || w->river[i] == nullptr) {
+        continue;
+      }
+      fed[m] = TRUE;
+      if (sea[m] && !w->lake[i]
+          && (feeder[m] < 0 || w->flow[i] > w->flow[feeder[m]])) {
+        feeder[m] = i;
+      }
+    }
+    for (i = 0; i < n; i++) {
+      open[i] = sea[i] && !fed[i]
+                && (!any_ice || dist[i] > FIELDS_POLE_STRAIT);
+      if (feeder[i] >= 0 && load[i] > 0.0) {
+        mouths[sources].score = FIELDS_SEDIMENT_SHARE * load[i];
+        mouths[sources].index = i;
+        sources++;
+      }
+    }
+
+    /* The largest first: they claim the calm water near them. No delta
+     * beside a larger river's delta, nor where its first tile, with the
+     * river on it, would close a ring with a river along the coast. */
+    qsort(mouths, sources, sizeof(*mouths), coast_tile_cmp);
+    for (k = 0; k < sources; k++) {
+      bool beside = FALSE;
+      int d;
+
+      i = mouths[k].index;
+      for (d = 0; d < FIELDS_DIRS; d++) {
+        int j = w->card[i * FIELDS_DIRS + d];
+
+        beside = beside || (j >= 0 && mouthed[j]);
+      }
+      river_mouth[k].tile = i;
+      river_mouth[k].inlet = feeder[i];
+      river_mouth[k].load = 0.0;
+      flowing[i] = TRUE;
+      if (beside || fields_square(w->card, flowing, i)) {
+        flowing[i] = FALSE;
+      } else {
+        mouthed[i] = TRUE;
+        river_mouth[k].load = mouths[k].score;
+      }
+    }
+    count = fields_deposit(&w->plane, w->adj, w->card, w->water, open,
+                           energy, depth, cur_x, cur_y, river_mouth,
+                           sources, &settling, parent, settled);
+    ok = count >= 0;
+  }
+  if (ok) {
+    /* Deltas do not make a sea into a lake: where they would leave a
+     * body of water no larger than lake_max_size, the sediment goes to
+     * its floor and nothing is built in it. A delta lies all in the body
+     * its mouth is in. */
+    int *body = fc_malloc(sizeof(*body) * n);
+    int *size = fc_malloc(sizeof(*size) * n);
+    int *filled = fc_calloc(n, sizeof(*filled));
+    int kept = 0;
+
+    water_bodies(w, body, size);
+    for (k = 0; k < count; k++) {
+      filled[body[settled[k]]]++;
+    }
+    for (k = 0; k < count; k++) {
+      int t = settled[k], b = body[t];
+
+      if (size[b] - filled[b] > terrain_control.lake_max_size) {
+        settled[kept++] = t;
+      } else {
+        parent[t] = -1;
+      }
+    }
+    count = kept;
+    free(body);
+    free(size);
+    free(filled);
+  }
+
+  /* New land, lowland, with the climate and the water of the land it was
+   * built from: the river's, at its mouth. */
+  for (k = 0; ok && k < count; k++) {
+    int t = settled[k], from = parent[t] >= 0 ? parent[t] : feeder[t];
+
+    root[t] = parent[t] >= 0 ? root[parent[t]] : t;
+    built[t] = TRUE;
+    w->water[t] = FALSE;
+    w->height[t] = 0.0;
+    w->peak[t] = 0.0;
+    w->rain[t] = w->rain[from];
+    w->drain[t] = w->drain[from];
+    w->wild[t] = w->wild[from];
+    w->flow[t] = w->flow[from];
+    w->valley[t] = w->valley[from];
+  }
+
+  ok = ok && wear_coasts(w, rock, inland, built, count, &worn);
+  if (ok) {
+    /* The last built go back to the sea if it took fewer. */
+    for (k = count - 1; k >= worn; k--) {
+      w->water[settled[k]] = TRUE;
+    }
+    count = MIN(count, worn);
+    for (i = 0; i < n; i++) {
+      flowing[i] = w->river[i] != nullptr;
+    }
+    ok = fields_channels(w->card, n, w->water, flowing, parent, settled,
+                         count, channel);
+  }
+  for (k = 0; ok && k < count; k++) {
+    int t = settled[k];
+
+    deltas += parent[t] < 0;
+    if (channel[t]) {
+      w->river[t] = w->river[feeder[root[t]]];
+    }
+  }
+  if (ok) {
+    log_verbose("FIELDS: coasts: %d tiles built at %d mouths, as many "
+                "worn", count, deltas);
+  }
+
+  free(sea);
+  free(ground);
+  free(fed);
+  free(flowing);
+  free(mouthed);
+  free(open);
+  free(built);
+  free(channel);
+  free(rock);
+  free(energy);
+  free(cur_x);
+  free(cur_y);
+  free(load);
+  free(down);
+  free(feeder);
+  free(dist);
+  free(inland);
+  free(parent);
+  free(settled);
+  free(root);
+  free(depth);
+  free(river_mouth);
+  free(mouths);
+
+  return ok;
+}
+
 /**********************************************************************//**
   Make the fields of a FIELDS world. Returns FALSE only if memory runs
   out.
@@ -1202,7 +1807,8 @@ bool make_fields_map(void)
 
   world_init(&w);
   ok = make_elevation(&w) && make_temperature(&w);
-  ok = ok && make_polar_ice(&w) && make_moisture(&w) && make_water(&w);
+  ok = ok && make_polar_ice(&w) && make_moisture(&w) && make_water(&w)
+       && make_coasts(&w);
   if (!ok) {
     log_error("FIELDS generator ran out of memory.");
   }
