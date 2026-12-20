@@ -64,6 +64,24 @@ struct fields_rain_params {
   float orographic;   /* Extra rain per unit of rise on a windward slope */
 };
 
+/* A river mouth whose sediment fields_deposit() settles. */
+struct fields_mouth {
+  int tile;           /* The water tile the river comes out into */
+  int inlet;          /* The river's last tile, for its way; or -1 */
+  float load;         /* Volume of its sediment, in tiles times height */
+};
+
+/* How sediment spreads in fields_deposit(). */
+struct fields_settling {
+  float surf;         /* Extra cost of a tile, per unit of the waves'
+                       * energy where it settles */
+  float drift;        /* Share of a tile's cost the current takes away
+                       * down it from the mouth (and adds up it) */
+  float jet;          /* Share the river's own way takes away straight
+                       * out from the mouth, in still water */
+  int least;          /* A mouth that would fill fewer tiles fills none */
+};
+
 int fields_octaves(float extent, float feature, float roughness,
                    float broad, int max, float *weights);
 bool fields_noise(const struct fields_plane *plane, const float *white,
@@ -110,6 +128,25 @@ void fields_grade(float *height, const float *flow, const int *down,
                   const int *order, int count, float slope,
                   float concavity, float river, float lowest,
                   const int *fixed);
+bool fields_waves(const struct fields_grid *grid, const int *upwind,
+                  const bool *sea, int reach, int passes, float *energy);
+void fields_surf(const struct fields_plane *plane, const int *adj,
+                 const bool *sea, const float *energy, const float *wind_x,
+                 const float *wind_y, float *surf);
+void fields_current(const struct fields_plane *plane, const int *adj,
+                    const bool *sea, const float *wind_x,
+                    const float *wind_y, float *cur_x, float *cur_y);
+int fields_deposit(const struct fields_plane *plane, const int *adj,
+                   const int *card, const bool *water, const bool *open,
+                   const float *energy, const float *depth,
+                   const float *cur_x, const float *cur_y,
+                   const struct fields_mouth *mouths, int count_mouths,
+                   const struct fields_settling *how, int *parent,
+                   int *settled);
+bool fields_square(const int *card, const bool *mark, int t);
+bool fields_channels(const int *card, int n, const bool *water,
+                     const bool *river, const int *parent,
+                     const int *settled, int count, bool *channel);
 void fields_upwind(const struct fields_plane *plane, const int *adj,
                    const float *wind_x, const float *wind_y,
                    const float *dither, int *upwind);

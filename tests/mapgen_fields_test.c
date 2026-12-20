@@ -692,6 +692,402 @@ static void make_square(int *card)
 }
 
 /**********************************************************************//**
+  Wave energy on a row with the wind from the west, worked by hand: land,
+  then five tiles of sea; reach 4. The fetch grows a quarter a tile out
+  to the reach; one pass of spreading, land counting 0.
+**************************************************************************/
+static void test_waves(void)
+{
+  int adj[6 * FIELDS_DIRS], upwind[6] = { -1, 0, 1, 2, 3, 4 };
+  bool sea[6] = { FALSE, TRUE, TRUE, TRUE, TRUE, TRUE };
+  struct fields_grid grid = { 6, adj };
+  float energy[6];
+
+  make_row(adj, 6);
+  CHECK(fields_waves(&grid, upwind, sea, 4, 0, energy));
+  CHECK(CLOSE(energy[0], 0.0) && CLOSE(energy[1], 0.0));
+  CHECK(CLOSE(energy[2], 0.25) && CLOSE(energy[3], 0.5));
+  CHECK(CLOSE(energy[4], 0.75) && CLOSE(energy[5], 1.0));
+
+  CHECK(fields_waves(&grid, upwind, sea, 4, 1, energy));
+  CHECK(CLOSE(energy[0], 0.0));
+  CHECK(CLOSE(energy[1], 0.25 / 3.0));  /* The shore gives nothing back */
+  CHECK(CLOSE(energy[3], 0.5));
+  CHECK(CLOSE(energy[5], 0.875));
+}
+
+/**********************************************************************//**
+  Surf on a land tile between two sea tiles of energy 1, on a row: with
+  the wind from the west it strikes from the west with all its energy
+  and from the east not at all; with the wind along the shore, half.
+**************************************************************************/
+static void test_surf(void)
+{
+  float x[3] = { 0.0, 1.0, 2.0 }, y[3] = { 0.0, 0.0, 0.0 };
+  float energy[3] = { 1.0, 0.0, 1.0 }, surf[3];
+  float wx[3] = { 1.0, 1.0, 1.0 }, wy[3] = { 0.0, 0.0, 0.0 };
+  bool sea[3] = { TRUE, FALSE, TRUE };
+  struct fields_plane plane = { 3, x, y, 3, 1, FALSE, FALSE };
+  int adj[3 * FIELDS_DIRS];
+
+  make_row(adj, 3);
+  fields_surf(&plane, adj, sea, energy, wx, wy, surf);
+  CHECK(CLOSE(surf[1], 1.0));
+  CHECK(CLOSE(surf[0], 0.0) && CLOSE(surf[2], 0.0));
+
+  /* Only the east sends waves now: against the wind, none. */
+  energy[0] = 0.0;
+  fields_surf(&plane, adj, sea, energy, wx, wy, surf);
+  CHECK(CLOSE(surf[1], 0.0));
+
+  /* Along the shore. */
+  wx[2] = 0.0;
+  wy[2] = 1.0;
+  fields_surf(&plane, adj, sea, energy, wx, wy, surf);
+  CHECK(CLOSE(surf[1], 0.5));
+}
+
+/**********************************************************************//**
+  The current beside land to the east: a wind toward the land loses
+  that part and runs along the shore; a wind away from it, or out at
+  sea, is the current as it is; land has none.
+**************************************************************************/
+static void test_current(void)
+{
+  float x[3] = { 0.0, 1.0, 2.0 }, y[3] = { 0.0, 0.0, 0.0 };
+  float wx[3] = { 1.0, 1.0, 1.0 }, wy[3] = { 1.0, 0.0, 1.0 };
+  float cx[3], cy[3];
+  bool sea[3] = { TRUE, FALSE, TRUE };
+  struct fields_plane plane = { 3, x, y, 3, 1, FALSE, FALSE };
+  int adj[3 * FIELDS_DIRS];
+
+  make_row(adj, 3);
+  fields_current(&plane, adj, sea, wx, wy, cx, cy);
+  CHECK(CLOSE(cx[0], 0.0) && CLOSE(cy[0], 1.0));   /* Along the shore */
+  CHECK(CLOSE(cx[2], 1.0) && CLOSE(cy[2], 1.0));   /* Offshore wind */
+  CHECK(CLOSE(cx[1], 0.0) && CLOSE(cy[1], 0.0));
+
+  sea[1] = TRUE;
+  fields_current(&plane, adj, sea, wx, wy, cx, cy);
+  CHECK(CLOSE(cx[0], 1.0) && CLOSE(cy[0], 1.0));   /* Open sea */
+}
+
+/* A grid 'w' tiles wide and 'h' tall, cardinal slots north 1, west 3,
+ * east 4, south 6, with each tile at its column and row on a plane;
+ * adj (if given) also has the diagonals, north-west 0, north-east 2,
+ * south-west 5 and south-east 7. */
+static void make_grid(int *adj, int *card, float *x, float *y, int w,
+                      int h)
+{
+  int i, d;
+
+  for (i = 0; i < w * h; i++) {
+    int cx = i % w, cy = i / w;
+
+    for (d = 0; d < FIELDS_DIRS; d++) {
+      int dx = d == 0 || d == 3 || d == 5 ? -1
+               : d == 2 || d == 4 || d == 7 ? 1 : 0;
+      int dy = d <= 2 ? -1 : d >= 5 ? 1 : 0;
+      bool inside = cx + dx >= 0 && cx + dx < w && cy + dy >= 0
+                    && cy + dy < h;
+
+      card[i * FIELDS_DIRS + d] = inside && (dx == 0 || dy == 0)
+                                  ? i + dy * w + dx : -1;
+      if (adj != nullptr) {
+        adj[i * FIELDS_DIRS + d] = inside ? i + dy * w + dx : -1;
+      }
+    }
+    x[i] = cx;
+    y[i] = cy;
+  }
+}
+
+/**********************************************************************//**
+  Sediment settled from a mouth at the middle of a coast, worked by hand
+  on a grid five wide: a row of land, two rows of sea, the river coming
+  south out of tile 2 at tile 7, the floor all one depth and the load
+  three tiles of it. A tile costs its reach from the mouth. In still
+  water the river's flow carries it straight on: the mouth, then 12
+  (0.4) and 11, a diagonal half along the river's way (0.81), before 6
+  and 8 (1). A current over still water carries nothing. A hole at 12
+  (three deep) is more than the load left after the mouth (two): what
+  is left settles in it under water, and the delta is the mouth alone;
+  with the hole 1.5 deep, 12 is filled and the half left settles in 11.
+  With the near row choppy, the far row rough and a current to the
+  east, it goes down the current first: 8 (1.13), then 12 (1.4) before
+  13 (1.44) and 6 (1.88). With land at 6 too, the shore turns the flow
+  east of south: 13 (0.73) before 11 (0.92); with the river coming in
+  from 6 instead, east and the shore's south-east give 8 (0.52), then
+  13 (0.58) before 12 (0.65). Where the floor drops away beyond the
+  first row (four deep), the same choppy water and current carry a load
+  of 3.5 over the mouth and 8 along the shelf, and then to 12, over the
+  drop, where the rest settles; asked for three tiles at least, it
+  fills none; a mouth itself deeper than the load builds nothing. On a
+  grid five deep, still water and four tiles: 7, 12, 17 (0.8) and then
+  11 (0.81), not 22: the sediment thins with its reach, so a delta is a
+  lobe, not a finger. A pocket of water is never filled to its last
+  tile, and land is kept joined to water by straight steps: of tiles 10
+  and 4 beside a mouth at 5, with water only at 4, 10 and 11, 10 (a
+  diagonal step) is settled and 4 not, as 10's water at 11 is not joined
+  to the mouth by straight steps.
+**************************************************************************/
+static void test_deposit(void)
+{
+  enum { W = 5, H = 3, N = W * H };
+  int adj[N * FIELDS_DIRS], card[N * FIELDS_DIRS], parent[N], settled[N];
+  int i;
+  struct fields_mouth mouth[1] = { { 7, 2, 3.0 } };
+  struct fields_settling how = { 1.0, 0.5, 0.6, 1 };
+  float x[N], y[N], energy[N] = { 0.0 }, depth[N];
+  float cx[N] = { 0.0 }, cy[N] = { 0.0 };
+  bool water[N], open[N];
+  struct fields_plane plane = { N, x, y, W, H, FALSE, FALSE };
+
+  make_grid(adj, card, x, y, W, H);
+  for (i = 0; i < N; i++) {
+    water[i] = open[i] = i >= W;
+    depth[i] = 1.0;
+  }
+  CHECK(fields_deposit(&plane, adj, card, water, open, energy, depth, cx,
+                       cy, mouth, 1, &how, parent, settled) == 3);
+  CHECK(settled[0] == 7 && settled[1] == 12 && settled[2] == 11);
+  CHECK(parent[7] == -1 && parent[12] == 7 && parent[11] == 7);
+
+  for (i = 0; i < N; i++) {
+    cx[i] = 1.0;
+  }
+  CHECK(fields_deposit(&plane, adj, card, water, open, energy, depth, cx,
+                       cy, mouth, 1, &how, parent, settled) == 3);
+  CHECK(settled[1] == 12 && settled[2] == 11);
+
+  for (i = 0; i < N; i++) {
+    cx[i] = 0.0;
+  }
+  depth[12] = 3.0;
+  CHECK(fields_deposit(&plane, adj, card, water, open, energy, depth, cx,
+                       cy, mouth, 1, &how, parent, settled) == 1);
+  CHECK(settled[0] == 7);
+  depth[12] = 1.5;
+  CHECK(fields_deposit(&plane, adj, card, water, open, energy, depth, cx,
+                       cy, mouth, 1, &how, parent, settled) == 2);
+  CHECK(settled[1] == 12);
+  depth[12] = 1.0;
+
+  for (i = 0; i < N; i++) {
+    cx[i] = 1.0;
+    energy[i] = i >= 2 * W ? 1.0 : 0.5;
+  }
+  CHECK(fields_deposit(&plane, adj, card, water, open, energy, depth, cx,
+                       cy, mouth, 1, &how, parent, settled) == 3);
+  CHECK(settled[0] == 7 && settled[1] == 8 && settled[2] == 12);
+  CHECK(parent[12] == 7);
+
+  for (i = 0; i < N; i++) {
+    cx[i] = energy[i] = 0.0;
+  }
+  water[6] = open[6] = FALSE;
+  CHECK(fields_deposit(&plane, adj, card, water, open, energy, depth, cx,
+                       cy, mouth, 1, &how, parent, settled) == 3);
+  CHECK(settled[1] == 12 && settled[2] == 13);
+  mouth[0].inlet = 6;
+  CHECK(fields_deposit(&plane, adj, card, water, open, energy, depth, cx,
+                       cy, mouth, 1, &how, parent, settled) == 3);
+  CHECK(settled[1] == 8 && settled[2] == 13);
+  mouth[0].inlet = 2;
+  water[6] = open[6] = TRUE;
+
+  /* A shelf one row wide, then a drop. */
+  for (i = 2 * W; i < N; i++) {
+    depth[i] = 4.0;
+  }
+  mouth[0].load = 3.5;
+  for (i = 0; i < N; i++) {
+    cx[i] = 1.0;
+    energy[i] = i >= 2 * W ? 1.0 : 0.5;
+  }
+  CHECK(fields_deposit(&plane, adj, card, water, open, energy, depth, cx,
+                       cy, mouth, 1, &how, parent, settled) == 2);
+  CHECK(settled[0] == 7 && settled[1] == 8);
+  how.least = 3;
+  CHECK(fields_deposit(&plane, adj, card, water, open, energy, depth, cx,
+                       cy, mouth, 1, &how, parent, settled) == 0);
+  CHECK(parent[8] == -1);
+  for (i = 0; i < N; i++) {
+    cx[i] = energy[i] = 0.0;
+  }
+  how.least = 1;
+  depth[7] = 4.0;
+  CHECK(fields_deposit(&plane, adj, card, water, open, energy, depth, cx,
+                       cy, mouth, 1, &how, parent, settled) == 0);
+  for (i = 0; i < N; i++) {
+    depth[i] = 1.0;
+  }
+  mouth[0].load = 3.0;
+
+  {
+    enum { H5 = 5, N5 = W * H5 };
+    int adj5[N5 * FIELDS_DIRS], card5[N5 * FIELDS_DIRS];
+    int parent5[N5], settled5[N5];
+    struct fields_mouth deep[1] = { { 7, 2, 4.0 } };
+    float x5[N5], y5[N5], zero5[N5] = { 0.0 }, depth5[N5];
+    bool water5[N5];
+    struct fields_plane plane5 = { N5, x5, y5, W, H5, FALSE, FALSE };
+
+    make_grid(adj5, card5, x5, y5, W, H5);
+    for (i = 0; i < N5; i++) {
+      water5[i] = i >= W;
+      depth5[i] = 1.0;
+    }
+    CHECK(fields_deposit(&plane5, adj5, card5, water5, water5, zero5,
+                         depth5, zero5, zero5, deep, 1, &how, parent5,
+                         settled5) == 4);
+    CHECK(settled5[1] == 12 && settled5[2] == 17 && settled5[3] == 11);
+  }
+
+  /* Tiles not open are not crossed: the mouth only. */
+  for (i = 0; i < N; i++) {
+    open[i] = FALSE;
+  }
+  CHECK(fields_deposit(&plane, adj, card, water, open, energy, depth, cx,
+                       cy, mouth, 1, &how, parent, settled) == 1);
+
+  /* Land, water, water, land: the second water tile stays water. */
+  {
+    int row[4 * FIELDS_DIRS];
+    struct fields_mouth two[1] = { { 1, -1, 2.0 } };
+    bool rwater[4] = { FALSE, TRUE, TRUE, FALSE };
+    struct fields_plane rplane = { 4, x, y, 4, 1, FALSE, FALSE };
+
+    make_row(row, 4);
+    CHECK(fields_deposit(&rplane, row, row, rwater, rwater, energy, depth,
+                         cx, cy, two, 1, &how, parent, settled) == 1);
+    rwater[2] = FALSE;
+    CHECK(fields_deposit(&rplane, row, row, rwater, rwater, energy, depth,
+                         cx, cy, two, 1, &how, parent, settled) == 0);
+  }
+
+  /* Four wide: the mouth at 5, water at 4, 10 and 11. */
+  {
+    enum { W4 = 4, N4 = W4 * H };
+    int adj4[N4 * FIELDS_DIRS], card4[N4 * FIELDS_DIRS];
+    struct fields_mouth side[1] = { { 5, 1, 3.0 } };
+    struct fields_plane plane4 = { N4, x, y, W4, H, FALSE, FALSE };
+    bool water4[N4] = { FALSE }, open4[N4] = { FALSE };
+
+    make_grid(adj4, card4, x, y, W4, H);
+    for (i = 0; i < N4; i++) {
+      cx[i] = energy[i] = 0.0;
+    }
+    water4[4] = water4[5] = water4[10] = water4[11] = TRUE;
+    open4[4] = open4[10] = TRUE;
+    CHECK(fields_deposit(&plane4, adj4, card4, water4, open4, energy,
+                         depth, cx, cy, side, 1, &how, parent,
+                         settled) == 2);
+    CHECK(settled[0] == 5 && settled[1] == 10);
+  }
+}
+
+/**********************************************************************//**
+  A delta's channel, on the grid of test_deposit() with tiles 7, 8 and 9
+  settled in a line from the mouth at 7: to the far end, which borders
+  the sea; with the water below that end land, to the furthest that
+  still borders water. A delta hooking back beside its river, which
+  comes out at tile 2 with sea at 3: the way to 3 would set four river
+  tiles in a square, so the channel ends at 8; tiles 2, 3, 7 and 8
+  make that ring, as any corner of it sees, and three of them none. A
+  delta settled at 7 and then 13, a diagonal step: the channel runs by
+  straight steps only, so it ends at 7. Two deltas, one from 6 over 7
+  to 12 and a smaller from 11, with water at 5, 8, 10 and 13: the
+  first's channel stops at 7, short of 12 beside the second's source.
+**************************************************************************/
+static void test_channels(void)
+{
+  enum { W = 5, H = 3, N = W * H };
+  int card[N * FIELDS_DIRS], parent[N], settled[3] = { 7, 8, 9 }, i;
+  float x[N], y[N];
+  bool water[N], channel[N];
+
+  make_grid(nullptr, card, x, y, W, H);
+  for (i = 0; i < N; i++) {
+    water[i] = i >= W && i != 7 && i != 8 && i != 9;
+    channel[i] = FALSE;
+    parent[i] = -1;
+  }
+  parent[8] = 7;
+  parent[9] = 8;
+  CHECK(fields_channels(card, N, water, nullptr, parent, settled, 3,
+                        channel));
+  CHECK(channel[7] && channel[8] && channel[9]);
+
+  for (i = 0; i < N; i++) {
+    channel[i] = FALSE;
+  }
+  water[14] = FALSE;
+  CHECK(fields_channels(card, N, water, nullptr, parent, settled, 3,
+                        channel));
+  CHECK(channel[7] && channel[8] && !channel[9]);
+
+  {
+    int hook[3] = { 7, 8, 3 };
+    bool river[N] = { FALSE };
+
+    for (i = 0; i < N; i++) {
+      water[i] = (i >= W || i >= 3) && i != 7 && i != 8;
+      channel[i] = FALSE;
+      parent[i] = -1;
+    }
+    water[3] = FALSE;
+    parent[8] = 7;
+    parent[3] = 8;
+    river[2] = TRUE;
+    CHECK(fields_channels(card, N, water, river, parent, hook, 3,
+                          channel));
+    CHECK(channel[7] && channel[8] && !channel[3]);
+    river[7] = river[8] = river[3] = TRUE;
+    CHECK(fields_square(card, river, 3) && fields_square(card, river, 2));
+    river[2] = FALSE;
+    CHECK(!fields_square(card, river, 3) && !fields_square(card, river, 7));
+    river[7] = river[8] = river[3] = FALSE;
+    river[2] = TRUE;
+
+    /* Without the river, to the far end. */
+    channel[7] = channel[8] = FALSE;
+    CHECK(fields_channels(card, N, water, nullptr, parent, hook, 3,
+                          channel));
+    CHECK(channel[7] && channel[8] && channel[3]);
+  }
+  /* Settled 7 and then 13, a diagonal step: the channel runs by
+   * straight steps only, so it ends at 7. */
+  {
+    int diag[2] = { 7, 13 };
+
+    for (i = 0; i < N; i++) {
+      water[i] = i >= W && i != 7 && i != 13;
+      channel[i] = FALSE;
+      parent[i] = -1;
+    }
+    parent[13] = 7;
+    CHECK(fields_channels(card, N, water, nullptr, parent, diag, 2,
+                          channel));
+    CHECK(channel[7] && !channel[13]);
+  }
+  {
+    int two[4] = { 6, 7, 12, 11 };
+
+    for (i = 0; i < N; i++) {
+      water[i] = i == 5 || i == 8 || i == 10 || i == 13;
+      channel[i] = FALSE;
+      parent[i] = -1;
+    }
+    parent[7] = 6;
+    parent[12] = 7;
+    CHECK(fields_channels(card, N, water, nullptr, parent, two, 4,
+                          channel));
+    CHECK(channel[6] && channel[7] && !channel[12] && channel[11]);
+  }
+}
+
+/**********************************************************************//**
   Water's way down on a 2x2 grid with water at the north-west, worked
   by hand: on slopes by the drop, on a flat alike.
 **************************************************************************/
@@ -857,6 +1253,11 @@ int main(void)
   test_grade();
   test_wander();
   test_space_rivers();
+  test_waves();
+  test_surf();
+  test_current();
+  test_deposit();
+  test_channels();
   test_median();
   test_distance();
 

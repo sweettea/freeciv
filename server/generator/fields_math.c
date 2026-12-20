@@ -1316,3 +1316,607 @@ void fields_grade(float *height, const float *flow, const int *down,
     }
   }
 }
+
+/**********************************************************************//**
+  Wave energy over the sea, into energy[]. Waves grow with their fetch,
+  the open water the wind has blown over: for each tile with sea[i] set,
+  the steps followed back along upwind[] over sea, until land, a tile
+  with no upwind tile or 'reach' steps, over 'reach' (so 1 is a sea
+  grown as far as it will). Then 'passes' passes spread it as waves
+  bend round headlands and into bays: each sea tile takes the mean of
+  itself and its neighbours in 'grid', land counting 0, since the shore
+  takes the waves' energy and gives none back. So the water off a
+  headland stays rough while a bay, ringed by land, is calm. Land gets
+  0. Returns FALSE only if memory runs out.
+**************************************************************************/
+bool fields_waves(const struct fields_grid *grid, const int *upwind,
+                  const bool *sea, int reach, int passes, float *energy)
+{
+  float *tmp = malloc(sizeof(*tmp) * (grid->n > 0 ? grid->n : 1));
+  int i, pass, d;
+
+  if (tmp == nullptr) {
+    return FALSE;
+  }
+  for (i = 0; i < grid->n; i++) {
+    int steps = 0, j = i;
+
+    energy[i] = 0.0;
+    if (!sea[i] || reach <= 0) {
+      continue;
+    }
+    while (steps < reach && (j = upwind[j]) >= 0 && sea[j]) {
+      steps++;
+    }
+    energy[i] = (float) steps / reach;
+  }
+  for (pass = 0; pass < passes; pass++) {
+    for (i = 0; i < grid->n; i++) {
+      float sum = energy[i];
+      int count = 1;
+
+      if (!sea[i]) {
+        tmp[i] = 0.0;
+        continue;
+      }
+      for (d = 0; d < FIELDS_DIRS; d++) {
+        int j = grid->adj[i * FIELDS_DIRS + d];
+
+        if (j >= 0) {
+          sum += sea[j] ? energy[j] : 0.0;
+          count++;
+        }
+      }
+      tmp[i] = sum / count;
+    }
+    memcpy(energy, tmp, sizeof(*energy) * grid->n);
+  }
+  free(tmp);
+
+  return TRUE;
+}
+
+/**********************************************************************//**
+  The surf on each land tile, into surf[]: how hard the waves strike it.
+  Of its neighbours in adj[] with sea[j] set, each sends its energy[j],
+  times (1 + cos a) / 2 for the angle a between the wind there
+  (wind_x[j], wind_y[j]) and the way from it to the tile: waves driven
+  straight at the shore strike with all their energy, waves running
+  along it with half, and none come against the wind. The tile takes
+  the most of these. Sea tiles, and a tile with no sea beside it, get
+  0. Calm air sends half, as waves along the shore.
+**************************************************************************/
+void fields_surf(const struct fields_plane *plane, const int *adj,
+                 const bool *sea, const float *energy, const float *wind_x,
+                 const float *wind_y, float *surf)
+{
+  int i, d;
+
+  for (i = 0; i < plane->n; i++) {
+    surf[i] = 0.0;
+    if (sea[i]) {
+      continue;
+    }
+    for (d = 0; d < FIELDS_DIRS; d++) {
+      int j = adj[i * FIELDS_DIRS + d];
+      float dx, dy, len, c = 0.0, s;
+
+      if (j < 0 || !sea[j]) {
+        continue;
+      }
+      dx = axis_delta(plane->x[i] - plane->x[j], plane->width,
+                      plane->wrap_x);
+      dy = axis_delta(plane->y[i] - plane->y[j], plane->height,
+                      plane->wrap_y);
+      len = sqrt(wind_x[j] * wind_x[j] + wind_y[j] * wind_y[j])
+            * sqrt(dx * dx + dy * dy);
+      if (len > 0.0) {
+        c = (wind_x[j] * dx + wind_y[j] * dy) / len;
+      }
+      s = energy[j] * (1.0 + c) / 2.0;
+      surf[i] = s > surf[i] ? s : surf[i];
+    }
+  }
+}
+
+/**********************************************************************//**
+  The surface current of the sea, into (cur_x[i], cur_y[i]): the wind
+  drives the water its own way, but beside a shore the water cannot run
+  into the land, so there the part of the wind toward the land is taken
+  away and the current runs along the shore (the longshore drift that
+  waves breaking at a slant set up). The way toward the land is the sum
+  of the unit steps to the tile's neighbours in adj[] without sea[j].
+  Land tiles get no current.
+**************************************************************************/
+void fields_current(const struct fields_plane *plane, const int *adj,
+                    const bool *sea, const float *wind_x,
+                    const float *wind_y, float *cur_x, float *cur_y)
+{
+  int i, d;
+
+  for (i = 0; i < plane->n; i++) {
+    float nx = 0.0, ny = 0.0, len, into;
+
+    cur_x[i] = 0.0;
+    cur_y[i] = 0.0;
+    if (!sea[i]) {
+      continue;
+    }
+    for (d = 0; d < FIELDS_DIRS; d++) {
+      int j = adj[i * FIELDS_DIRS + d];
+      float dx, dy, step;
+
+      if (j < 0 || sea[j]) {
+        continue;
+      }
+      dx = axis_delta(plane->x[j] - plane->x[i], plane->width,
+                      plane->wrap_x);
+      dy = axis_delta(plane->y[j] - plane->y[i], plane->height,
+                      plane->wrap_y);
+      step = sqrt(dx * dx + dy * dy);
+      if (step > 0.0) {
+        nx += dx / step;
+        ny += dy / step;
+      }
+    }
+    cur_x[i] = wind_x[i];
+    cur_y[i] = wind_y[i];
+    len = sqrt(nx * nx + ny * ny);
+    if (len <= 0.0) {
+      continue;
+    }
+    into = (wind_x[i] * nx + wind_y[i] * ny) / len;
+    if (into > 0.0) {
+      cur_x[i] -= into * nx / len;
+      cur_y[i] -= into * ny / len;
+    }
+  }
+}
+
+/**********************************************************************//**
+  Whether the tiles of source 'root' (owner[i] == root's owner), joined
+  to root by steps in 'card', include one with a neighbour in 'card'
+  that is water and no source's: whether a river can run from root
+  across its land to water. seen[] and queue[] are scratch; seen[]
+  holds no 'stamp' on entry.
+**************************************************************************/
+static bool reaches_water(const int *card, const bool *water,
+                          const int *owner, int root, int stamp,
+                          int *seen, int *queue)
+{
+  int head = 0, tail = 0;
+
+  seen[root] = stamp;
+  queue[tail++] = root;
+  while (head < tail) {
+    int t = queue[head++], d;
+
+    for (d = 0; d < FIELDS_DIRS; d++) {
+      int j = card[t * FIELDS_DIRS + d];
+
+      if (j < 0 || seen[j] == stamp) {
+        continue;
+      }
+      if (water[j] && owner[j] < 0) {
+        return TRUE;
+      }
+      if (owner[j] == owner[root]) {
+        seen[j] = stamp;
+        queue[tail++] = j;
+      }
+    }
+  }
+
+  return FALSE;
+}
+
+/**********************************************************************//**
+  Cosine of the angle between (dx, dy), of length 'step', and the vector
+  (vx, vy); 0 if either is nothing.
+**************************************************************************/
+static float step_cosine(float dx, float dy, float step, float vx,
+                         float vy)
+{
+  float vl = sqrt(vx * vx + vy * vy);
+
+  return step > 0.0 && vl > 0.0 ? (dx * vx + dy * vy) / (step * vl) : 0.0;
+}
+
+/**********************************************************************//**
+  The way a river's flow leaves its mouth m, from its last tile 'in' (-1
+  for none) into (out_x, out_y): out along its last step, turned
+  seaward by the shore, the sum of the unit vectors of that step and of
+  the shore's outward normal at the mouth (the sum of the steps to m
+  from its land neighbours in 'adj'). A step alone could point only
+  along the grid; the normal takes every neighbour the map has.
+**************************************************************************/
+static void river_outflow(const struct fields_plane *plane, const int *adj,
+                          const bool *water, int m, int in, float *out_x,
+                          float *out_y)
+{
+  float nx = 0.0, ny = 0.0, nl, rx, ry, rl;
+  int d;
+
+  for (d = 0; d < FIELDS_DIRS; d++) {
+    int j = adj[m * FIELDS_DIRS + d];
+
+    if (j >= 0 && !water[j]) {
+      nx += axis_delta(plane->x[m] - plane->x[j], plane->width,
+                       plane->wrap_x);
+      ny += axis_delta(plane->y[m] - plane->y[j], plane->height,
+                       plane->wrap_y);
+    }
+  }
+  nl = sqrt(nx * nx + ny * ny);
+  *out_x = nl > 0.0 ? nx / nl : 0.0;
+  *out_y = nl > 0.0 ? ny / nl : 0.0;
+  if (in >= 0) {
+    rx = axis_delta(plane->x[m] - plane->x[in], plane->width,
+                    plane->wrap_x);
+    ry = axis_delta(plane->y[m] - plane->y[in], plane->height,
+                    plane->wrap_y);
+    rl = sqrt(rx * rx + ry * ry);
+    *out_x += rl > 0.0 ? rx / rl : 0.0;
+    *out_y += rl > 0.0 ? ry / rl : 0.0;
+  }
+}
+
+/**********************************************************************//**
+  Settle sediment from river mouths as new land.
+
+  Mouth s puts down mouths[s].load, a volume, starting at the water tile
+  mouths[s].tile where its river comes out (taken if it is still water).
+  A water tile takes its depth[] of the volume to fill, so the same load
+  builds more land over a shallow floor than over a deep one. The
+  sediment grows from the mouth over the tiles with open[i] set, by
+  steps in 'adj' (every neighbour the map has), each time filling the
+  tile beside its land that costs least to carry sediment to. A tile's
+  cost is its reach on the plane from the mouth (u - m), so the sediment
+  thins with its reach and a delta grows out from its mouth as a lobe,
+  - times e = 1 + surf * energy[u], for the waves' energy where it
+    settles: rough water carries sediment away;
+  - times (1 - drift * min(energy[u], 1) * a) for the cosine a between
+    the reach and the current (cur_x, cur_y) at the mouth: waves
+    breaking at a slant drive the drift along the shore, so it is felt
+    where they are;
+  - times (1 - jet * b / e) for the cosine b between the reach and the
+    way the river's flow leaves the mouth (river_outflow(), from
+    mouths[s].inlet, its last tile, -1 for none): the flow carries its
+    sediment out as far as the waves let it.
+  The lines of equal cost round a mouth are, for the river's flow alone,
+  ellipses with the mouth at a focus, and with the drift too, egg
+  shapes drawn out along both; the same on any grid, as the plane is.
+  So a mouth on a calm sea builds a long lobe out into it, one on a
+  rougher sea a broader fan, and one on a rough coast a point drawn
+  along the shore with the current. The floor decides how far it
+  reaches: over a shelf the load fills many tiles, and when the tile it
+  is carried to next is deeper than what is left, what is left settles
+  there under water and the delta ends; it is not carried past deep
+  water to shallower tiles beyond. A mouth whose sediment fills fewer
+  than how->least tiles fills none. Mouths are served in the order
+  given, so the first claims the calm water near it.
+
+  Each settled tile's parent[] is the tile it was reached from, -1 for
+  a mouth's own tile; settled[] lists the settled tiles in the order
+  they were settled, so each comes after its parent. A tile is not
+  settled if, with it, none of the mouth's land joined to its mouth by
+  steps in 'card' would have a neighbour in 'card' that is water
+  ('water', less what has been settled): a river along such steps must
+  still reach water. That mouth then settles no more. Returns the number
+  settled, or -1 if memory runs out.
+**************************************************************************/
+int fields_deposit(const struct fields_plane *plane, const int *adj,
+                   const int *card, const bool *water, const bool *open,
+                   const float *energy, const float *depth,
+                   const float *cur_x, const float *cur_y,
+                   const struct fields_mouth *mouths, int count_mouths,
+                   const struct fields_settling *how, int *parent,
+                   int *settled)
+{
+  int n = plane->n;
+  /* Each settled tile pushes each of its neighbours at most once. */
+  struct heap_item *heap = malloc(sizeof(*heap)
+                                  * ((size_t) n * FIELDS_DIRS + 1));
+  float *cost = malloc(sizeof(*cost) * (n > 0 ? n : 1));
+  int *via = malloc(sizeof(*via) * (n > 0 ? n : 1));
+  int *touched = malloc(sizeof(*touched) * (n > 0 ? n : 1));
+  int *owner = malloc(sizeof(*owner) * (n > 0 ? n : 1));
+  int *seen = malloc(sizeof(*seen) * (n > 0 ? n : 1));
+  int *queue = malloc(sizeof(*queue) * (n > 0 ? n : 1));
+  int count = 0, stamp = 0, i, s;
+
+  if (heap == nullptr || cost == nullptr || via == nullptr
+      || touched == nullptr || owner == nullptr || seen == nullptr
+      || queue == nullptr) {
+    free(heap);
+    free(cost);
+    free(via);
+    free(touched);
+    free(owner);
+    free(seen);
+    free(queue);
+    return -1;
+  }
+  for (i = 0; i < n; i++) {
+    parent[i] = -1;
+    cost[i] = -1.0;
+    owner[i] = -1;
+    seen[i] = -1;
+  }
+
+  for (s = 0; s < count_mouths; s++) {
+    int size = 0, seq = 0, ntouched = 0, first = count;
+    int m = mouths[s].tile;
+    float out_x, out_y, left = mouths[s].load;
+    struct heap_item root = { 0.0, seq++, m };
+
+    if (m < 0 || !water[m] || owner[m] >= 0) {
+      continue;
+    }
+    via[m] = -1;
+    cost[m] = 0.0;
+    river_outflow(plane, adj, water, m, mouths[s].inlet, &out_x, &out_y);
+    touched[ntouched++] = m;
+    heap_push(heap, &size, root);
+
+    while (size > 0 && left > 0.0) {
+      struct heap_item item = heap_pop(heap, &size);
+      int t = item.index, d;
+
+      if (owner[t] >= 0 || item.value > cost[t]) {
+        continue;   /* Settled, or reachable more cheaply */
+      }
+      if (depth[t] > left) {
+        break;      /* What is left settles under water here */
+      }
+      owner[t] = s;
+      settled[count++] = t;
+      if (!reaches_water(card, water, owner, m, stamp++, seen, queue)) {
+        /* It would cut the river off from water: stop this mouth. */
+        owner[t] = -1;
+        count--;
+        break;
+      }
+      parent[t] = via[t];
+      left -= depth[t];
+
+      for (d = 0; d < FIELDS_DIRS; d++) {
+        int u = adj[t * FIELDS_DIRS + d];
+        float dx, dy, reach, rough, drift, jet, c;
+        struct heap_item next;
+
+        if (u < 0 || owner[u] >= 0 || !open[u] || cost[u] >= 0.0) {
+          continue;
+        }
+        dx = axis_delta(plane->x[u] - plane->x[m], plane->width,
+                        plane->wrap_x);
+        dy = axis_delta(plane->y[u] - plane->y[m], plane->height,
+                        plane->wrap_y);
+        reach = sqrt(dx * dx + dy * dy);
+        rough = 1.0 + how->surf * energy[u];
+        drift = (energy[u] < 1.0 ? energy[u] : 1.0)
+                * step_cosine(dx, dy, reach, cur_x[m], cur_y[m]);
+        jet = step_cosine(dx, dy, reach, out_x, out_y);
+        c = reach * rough * (1.0 - how->drift * drift)
+            * (1.0 - how->jet * jet / rough);
+        if (cost[u] < 0.0) {
+          touched[ntouched++] = u;
+        }
+        cost[u] = c;
+        via[u] = t;
+        next.value = c;
+        next.seq = seq++;
+        next.index = u;
+        heap_push(heap, &size, next);
+      }
+    }
+    for (i = 0; i < ntouched; i++) {
+      cost[touched[i]] = -1.0;
+    }
+    if (count - first < how->least) {
+      /* Too little to reach out past the mouth's banks. */
+      for (i = first; i < count; i++) {
+        owner[settled[i]] = -1;
+        parent[settled[i]] = -1;
+      }
+      count = first;
+    }
+  }
+  free(heap);
+  free(cost);
+  free(via);
+  free(touched);
+  free(owner);
+  free(seen);
+  free(queue);
+
+  return count;
+}
+
+/**********************************************************************//**
+  Whether tile t is one corner of a ring of four tiles with mark[] set,
+  each a step in 'card' from the next: four river tiles so set read as
+  a pool, not as rivers (the squares fields_space_rivers() undoes).
+**************************************************************************/
+bool fields_square(const int *card, const bool *mark, int t)
+{
+  int d1, d2, e1, e2;
+
+  for (d1 = 0; d1 < FIELDS_DIRS; d1++) {
+    int a = card[t * FIELDS_DIRS + d1];
+
+    for (d2 = d1 + 1; a >= 0 && mark[a] && d2 < FIELDS_DIRS; d2++) {
+      int b = card[t * FIELDS_DIRS + d2];
+
+      for (e1 = 0; b >= 0 && mark[b] && e1 < FIELDS_DIRS; e1++) {
+        int c = card[a * FIELDS_DIRS + e1];
+
+        for (e2 = 0; c >= 0 && c != t && mark[c] && e2 < FIELDS_DIRS;
+             e2++) {
+          if (card[b * FIELDS_DIRS + e2] == c) {
+            return TRUE;
+          }
+        }
+      }
+    }
+  }
+
+  return FALSE;
+}
+
+/* A settled tile that may end a channel. */
+struct channel_end {
+  int depth;
+  int order;
+  int tile;
+};
+
+/**********************************************************************//**
+  Order channel ends deepest first, then first settled.
+**************************************************************************/
+static int channel_end_cmp(const void *a, const void *b)
+{
+  const struct channel_end *ea = a, *eb = b;
+
+  if (ea->depth != eb->depth) {
+    return eb->depth - ea->depth;
+  }
+
+  return ea->order - eb->order;
+}
+
+/**********************************************************************//**
+  Mark (or with 'set' FALSE, unmark) in mark[] the way from tile t back
+  along back[] to its start; returns whether no tile of it is then a
+  corner of a ring of marked tiles.
+**************************************************************************/
+static bool mark_way(const int *card, const int *back, bool *mark, int t,
+                     bool set)
+{
+  bool clear = TRUE;
+  int u;
+
+  for (u = t; u >= 0; u = back[u]) {
+    mark[u] = set;
+  }
+  for (u = t; set && u >= 0 && clear; u = back[u]) {
+    clear = !fields_square(card, mark, u);
+  }
+
+  return clear;
+}
+
+/**********************************************************************//**
+  The channel a river takes across its delta, for the land settled by
+  fields_deposit() (parent[] and settled[0 .. count - 1]): each delta is
+  the land with the same source tile (parent -1) at the root of its
+  parent[] chain. The channel runs from the source by steps in 'card'
+  over the delta's own land, the fewest steps to each tile, to the tile
+  furthest from the source so reached that has a neighbour in 'card'
+  that is water (water[], with the settled tiles already land), the
+  first settled of those if several are as far: channel[i] is set on
+  the way, so a river laid along it reaches water. Two rivers do not
+  run side by side: a way that would make four river tiles a ring of
+  'card' steps, with the tiles river[] marks (if given), every delta's
+  source (a river will run there too) and the channels already laid,
+  is passed over for the next furthest; if every way would, the
+  furthest is taken. Other tiles are left alone. Returns
+  FALSE only if memory runs out.
+**************************************************************************/
+bool fields_channels(const int *card, int n, const bool *water,
+                     const bool *river, const int *parent,
+                     const int *settled, int count, bool *channel)
+{
+  int *root = malloc(sizeof(*root) * (n > 0 ? n : 1));
+  int *depth = malloc(sizeof(*depth) * (n > 0 ? n : 1));
+  int *back = malloc(sizeof(*back) * (n > 0 ? n : 1));
+  int *order = malloc(sizeof(*order) * (n > 0 ? n : 1));
+  int *queue = malloc(sizeof(*queue) * (count > 0 ? count : 1));
+  bool *mark = calloc(n > 0 ? n : 1, sizeof(*mark));
+  struct channel_end *ends = malloc(sizeof(*ends) * (count > 0 ? count : 1));
+  int i, k, d;
+
+  if (root == nullptr || depth == nullptr || back == nullptr
+      || order == nullptr || queue == nullptr || mark == nullptr
+      || ends == nullptr) {
+    free(root);
+    free(depth);
+    free(back);
+    free(order);
+    free(queue);
+    free(mark);
+    free(ends);
+    return FALSE;
+  }
+  for (i = 0; i < n; i++) {
+    root[i] = -1;
+    depth[i] = -1;
+    mark[i] = river != nullptr && river[i];
+  }
+  for (k = 0; k < count; k++) {
+    int t = settled[k];
+
+    root[t] = parent[t] < 0 ? t : root[parent[t]];
+    order[t] = k;
+    mark[t] = mark[t] || parent[t] < 0;
+  }
+
+  for (k = 0; k < count; k++) {
+    int src = settled[k], head = 0, tail = 0, ncand = 0, pick = -1;
+
+    if (parent[src] >= 0) {
+      continue;
+    }
+    depth[src] = 0;
+    back[src] = -1;
+    queue[tail++] = src;
+    while (head < tail) {
+      int t = queue[head++];
+      bool outlet = FALSE;
+
+      for (d = 0; d < FIELDS_DIRS; d++) {
+        int j = card[t * FIELDS_DIRS + d];
+
+        if (j < 0) {
+          continue;
+        }
+        outlet = outlet || water[j];
+        if (root[j] == src && depth[j] < 0) {
+          depth[j] = depth[t] + 1;
+          back[j] = t;
+          queue[tail++] = j;
+        }
+      }
+      if (outlet) {
+        ends[ncand].depth = depth[t];
+        ends[ncand].order = order[t];
+        ends[ncand].tile = t;
+        ncand++;
+      }
+    }
+    qsort(ends, ncand, sizeof(*ends), channel_end_cmp);
+    for (i = 0; i < ncand && pick < 0; i++) {
+      if (mark_way(card, back, mark, ends[i].tile, TRUE)) {
+        pick = ends[i].tile;
+      } else {
+        mark_way(card, back, mark, ends[i].tile, FALSE);
+      }
+    }
+    if (pick < 0 && ncand > 0) {
+      pick = ends[0].tile;
+    }
+    for (i = pick; i >= 0; i = back[i]) {
+      mark[i] = TRUE;
+      channel[i] = TRUE;
+    }
+  }
+  free(root);
+  free(depth);
+  free(back);
+  free(order);
+  free(queue);
+  free(mark);
+  free(ends);
+
+  return TRUE;
+}
