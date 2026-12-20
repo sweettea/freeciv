@@ -128,6 +128,11 @@ void fields_grade(float *height, const float *flow, const int *down,
                   const int *order, int count, float slope,
                   float concavity, float river, float lowest,
                   const int *fixed);
+void fields_floodplain(const int *adj, float *height, const bool *ground,
+                       const float *sediment, const float *flow,
+                       const int *down, const int *order, int count, int n,
+                       float slope, float concavity, float river,
+                       const int *fixed, float *load, float *laid);
 bool fields_waves(const struct fields_grid *grid, const int *upwind,
                   const bool *sea, int reach, int passes, float *energy);
 void fields_surf(const struct fields_plane *plane, const int *adj,

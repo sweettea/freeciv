@@ -1318,6 +1318,76 @@ void fields_grade(float *height, const float *flow, const int *down,
 }
 
 /**********************************************************************//**
+  Sediment carried down the water's way, settling where a stream runs
+  flatter than its graded slope. Each tile in order[] puts sediment[i]
+  into its stream, and load[] gathers what each tile passes on down[],
+  as fields_accumulate() gathers water (a tile not in order[] keeps what
+  reaches it: the sea at a mouth). Walking upstream first, where a tile
+  with ground[i] set has as much water as 'river' (flow[i]) and stands
+  below its stream's graded height (its downstream tile's height plus
+  the slope fields_grade() gives that water), the stream cannot carry
+  all its load: it lays down what it carries up to that height, and if
+  it has more, raises its banks (ground beside it in 'adj' with less
+  water than 'river', standing lower than the stream now does) to its
+  level, so a floodplain is level ground beside its river. What settles
+  is taken from what goes on, so a river that builds a plain upstream
+  brings less to its mouth. Tiles with fixed[i] set (if 'fixed' is
+  given) keep what reaches them: a lake. Heights are raised in place;
+  laid[] is what settled on each tile.
+**************************************************************************/
+void fields_floodplain(const int *adj, float *height, const bool *ground,
+                       const float *sediment, const float *flow,
+                       const int *down, const int *order, int count, int n,
+                       float slope, float concavity, float river,
+                       const int *fixed, float *load, float *laid)
+{
+  int i, k, d;
+
+  for (i = 0; i < n; i++) {
+    load[i] = 0.0;
+    laid[i] = 0.0;
+  }
+  for (k = 0; k < count; k++) {
+    load[order[k]] = sediment[order[k]];
+  }
+  for (k = count - 1; k >= 0; k--) {
+    int t = order[k];
+
+    if (fixed != nullptr && fixed[t]) {
+      continue;
+    }
+    if (down[t] < 0) {
+      continue;
+    }
+    if (ground[t] && flow[t] >= river && river > 0.0) {
+      float graded = height[down[t]]
+                     + slope * pow(river / flow[t], concavity);
+      float take = graded - height[t];
+
+      if (take > 0.0) {
+        take = take < load[t] ? take : load[t];
+        height[t] += take;
+        laid[t] += take;
+        load[t] -= take;
+        for (d = 0; d < FIELDS_DIRS && load[t] > 0.0; d++) {
+          int j = adj[t * FIELDS_DIRS + d];
+
+          if (j >= 0 && ground[j] && flow[j] < river
+              && height[j] < height[t]) {
+            take = height[t] - height[j];
+            take = take < load[t] ? take : load[t];
+            height[j] += take;
+            laid[j] += take;
+            load[t] -= take;
+          }
+        }
+      }
+    }
+    load[down[t]] += load[t];
+  }
+}
+
+/**********************************************************************//**
   Wave energy over the sea, into energy[]. Waves grow with their fetch,
   the open water the wind has blown over: for each tile with sea[i] set,
   the steps followed back along upwind[] over sea, until land, a tile

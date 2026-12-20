@@ -988,6 +988,81 @@ static void test_deposit(void)
 }
 
 /**********************************************************************//**
+  Floodplains, worked by hand. A stream running west down a row to the
+  sea at tile 0, slope 0.1 for a river's water (1), half that for four
+  times as much (concavity 0.5, tile 4), each tile cutting 0.02 of
+  sediment: tile 5 is steeper than its grade, 4 stands 0.03 below its
+  grade and takes that, 3 is steeper, 2 stands 0.05 below and takes it
+  all, and 1 is on its grade. What did not settle, 0.02, reaches the
+  sea. With a lake at 3 keeping what reaches it (0.03), tile 2 has only
+  its own 0.02 to lay, and tile 1's own reaches the sea. On a grid
+  five wide with the river in the middle row running west to the sea at
+  5 and a load of 1 from its head at 9: tile 7 rises to its grade (0.05)
+  and its low banks 1 and 2 rise to its level (0.15 and 0.1), but not
+  the river below it at 6, which keeps its grade, nor the high bank at
+  12; 0.7 goes on to the sea.
+**************************************************************************/
+static void test_floodplain(void)
+{
+  int row[6 * FIELDS_DIRS], order[5] = { 1, 2, 3, 4, 5 };
+  int down[6] = { -1, 0, 1, 2, 3, 4 }, lake[6] = { 0 };
+  float height[6] = { 0.0, 0.1, 0.15, 0.3, 0.32, 0.5 };
+  float sediment[6] = { 0.0, 0.02, 0.02, 0.02, 0.02, 0.02 };
+  float flow[6] = { 0.0, 1.0, 1.0, 1.0, 4.0, 1.0 };
+  float load[6], laid[6];
+  bool ground[6] = { FALSE, TRUE, TRUE, TRUE, TRUE, TRUE };
+  int i;
+
+  make_row(row, 6);
+  fields_floodplain(row, height, ground, sediment, flow, down, order, 5, 6,
+                    0.1, 0.5, 1.0, nullptr, load, laid);
+  CHECK(CLOSE(laid[4], 0.03) && CLOSE(laid[2], 0.05));
+  CHECK(laid[1] == 0.0 && laid[3] == 0.0 && laid[5] == 0.0);
+  CHECK(CLOSE(height[2], 0.2) && CLOSE(height[4], 0.35));
+  CHECK(CLOSE(load[0], 0.02));
+
+  height[2] = 0.15;
+  height[4] = 0.32;
+  lake[3] = FIELDS_LAKE_OPEN;
+  fields_floodplain(row, height, ground, sediment, flow, down, order, 5, 6,
+                    0.1, 0.5, 1.0, lake, load, laid);
+  CHECK(CLOSE(load[3], 0.03) && CLOSE(laid[2], 0.02) && CLOSE(load[0], 0.02));
+
+  {
+    enum { W = 5, H = 3, N = W * H };
+    int adj[N * FIELDS_DIRS], card[N * FIELDS_DIRS];
+    int gorder[N - 1] = { 6, 0, 10, 1, 11, 7, 2, 12, 8, 3, 13, 9, 4, 14 };
+    int gdown[N] = { 5, 6, 7, 8, 9, -1, 5, 6, 7, 8, 5, 6, 7, 8, 9 };
+    float x[N], y[N], gheight[N], gsediment[N] = { 0.0 }, gflow[N];
+    float gload[N], glaid[N];
+    bool gground[N];
+
+    make_grid(adj, card, x, y, W, H);
+    for (i = 0; i < N; i++) {
+      gground[i] = i != 5;
+      gheight[i] = 1.0;
+      gflow[i] = i > 5 && i < 10 ? 1.0 : 0.0;
+    }
+    gheight[5] = 0.0;
+    gheight[6] = 0.1;
+    gheight[7] = 0.15;
+    gheight[8] = 0.3;
+    gheight[9] = 0.4;
+    gheight[1] = 0.05;
+    gheight[2] = 0.1;
+    gsediment[9] = 1.0;
+    fields_floodplain(adj, gheight, gground, gsediment, gflow, gdown,
+                      gorder, N - 1, N, 0.1, 0.5, 1.0, nullptr, gload,
+                      glaid);
+    CHECK(CLOSE(glaid[7], 0.05) && CLOSE(glaid[1], 0.15)
+          && CLOSE(glaid[2], 0.1));
+    CHECK(glaid[6] == 0.0 && glaid[12] == 0.0 && glaid[8] == 0.0);
+    CHECK(CLOSE(gheight[1], 0.2) && CLOSE(gheight[2], 0.2));
+    CHECK(CLOSE(gload[5], 0.7));
+  }
+}
+
+/**********************************************************************//**
   A delta's channel, on the grid of test_deposit() with tiles 7, 8 and 9
   settled in a line from the mouth at 7: to the far end, which borders
   the sea; with the water below that end land, to the furthest that
@@ -1258,6 +1333,7 @@ int main(void)
   test_current();
   test_deposit();
   test_channels();
+  test_floodplain();
   test_median();
   test_distance();
 
