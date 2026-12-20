@@ -449,6 +449,16 @@ static const struct fields_settling settling = {
  * twice the need or more, at 160x100, landmass 15 to 30. */
 #define FIELDS_START_SPARE 2.0
 
+/* The tiles' biome hints (tile->biome), for a tileset to draw a region
+ * alike: the climate (cold or frozen, temperate, tropical) and, within
+ * it, FIELDS_BIOME_REGIONS bands of a broad field of the hints' own,
+ * with features as large as the temperature's, so that two deserts or
+ * two forests of one climate may differ. Each region is many tiles
+ * across. hint = 1 + FIELDS_BIOME_REGIONS * climate + band, so 1 to 15:
+ * a tileset may read the climate and the band apart. */
+static const struct field_shape biome_shape = { 32, 0.5, 0.5 };
+#define FIELDS_BIOME_REGIONS 5
+
 /* The world being built, as plain arrays indexed by tile index. */
 struct fields_world {
   int n;
@@ -2197,6 +2207,37 @@ static int city_area(int tile, int *out, void *data)
 }
 
 /**********************************************************************//**
+  Each tile's biome hint (FIELDS_BIOME_REGIONS), into biome[]. The
+  random state is put back afterwards, so the hints change nothing else
+  of the world or the game.
+**************************************************************************/
+static bool make_biomes(struct fields_world *w, int *biome)
+{
+  RANDOM_STATE state = fc_rand_state();
+  float *band = fc_malloc(sizeof(*band) * w->n);
+  bool ok;
+  int i;
+
+  FC_STATIC_ASSERT(FIELDS_BIOME_REGIONS * 3 <= TILE_BIOME_MAX,
+                   fields_biomes_fit_tile_biome);
+
+  ok = make_field(w, &biome_shape, band)
+       && fields_rank(band, nullptr, w->n, band);
+  for (i = 0; ok && i < w->n; i++) {
+    int climate = (w->temp[i] & TT_TROPICAL) ? 2
+                  : (w->temp[i] & TT_TEMPERATE) ? 1 : 0;
+
+    biome[i] = 1 + FIELDS_BIOME_REGIONS * climate
+               + MIN(FIELDS_BIOME_REGIONS - 1,
+                     (int) (band[i] * FIELDS_BIOME_REGIONS));
+  }
+  free(band);
+  fc_rand_set_state(state);
+
+  return ok;
+}
+
+/**********************************************************************//**
   Put ter[] and river[] on the map, in place of any river already
   there; returns the river tiles. With 'drown', land with no land
   around it that is not frozen becomes the shallowest sea, as
@@ -2388,6 +2429,7 @@ bool make_fields_map(void)
   struct fields_world w;
   struct terrain **ter, **best;
   struct extra_type **best_river;
+  int *biome, *best_biome;
   struct start_fit best_fit = { 0, FIELDS_START_MODES, 0.0 };
   int best_short = -1, best_land = 0, try;
   int need = start_cities();
@@ -2399,6 +2441,8 @@ bool make_fields_map(void)
   ter = fc_malloc(sizeof(*ter) * w.n);
   best = fc_malloc(sizeof(*best) * w.n);
   best_river = fc_calloc(w.n, sizeof(*best_river));
+  biome = fc_malloc(sizeof(*biome) * w.n);
+  best_biome = fc_malloc(sizeof(*best_biome) * w.n);
 
   for (try = 0;
        ok && try < FIELDS_TRIES
@@ -2410,7 +2454,8 @@ bool make_fields_map(void)
     world_clear(&w);
     ok = make_elevation(&w) && make_temperature(&w);
     ok = ok && make_polar_ice(&w) && make_moisture(&w) && make_water(&w)
-         && make_coasts(&w) && choose_terrain(&w, ter);
+         && make_coasts(&w) && choose_terrain(&w, ter)
+         && make_biomes(&w, biome);
     if (!ok) {
       break;
     }
@@ -2435,9 +2480,12 @@ bool make_fields_map(void)
                              FIELDS_START_MODES)) {
       struct terrain **swap_ter = best;
       struct extra_type **swap_river = best_river;
+      int *swap_biome = best_biome;
 
       best = ter;
       ter = swap_ter;
+      best_biome = biome;
+      biome = swap_biome;
       best_river = w.river;
       w.river = swap_river;
       best_short = shortfall;
@@ -2468,6 +2516,9 @@ bool make_fields_map(void)
       wld.map.server.startpos = start_modes[best_fit.mode];
     }
     rivers = write_world(&w, best, best_river, FALSE);
+    whole_map_iterate(&(wld.map), ptile) {
+      ptile->biome = best_biome[tile_index(ptile)];
+    } whole_map_iterate_end;
 
     log_verbose("FIELDS: land %d of %d tiles (%.1f%%, landmass %d%%) "
                 "besides polar ice, rivers %d", best_land, w.n,
@@ -2480,6 +2531,8 @@ bool make_fields_map(void)
   free(ter);
   free(best);
   free(best_river);
+  free(biome);
+  free(best_biome);
   world_free(&w);
 
   return ok;

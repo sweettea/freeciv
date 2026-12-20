@@ -42,6 +42,7 @@ Order of work
         floor as deltas at river mouths; as much taken by the sea from
         soft, exposed rock
      -> terrain per tile from all fields
+     -> biome hints for drawing (from their own random draws)
      -> rejection rules: room at every start, start-worthy land
         (up to 5 draws)
   then, as for every generator: tiny islands, ocean depth, continent
@@ -100,6 +101,7 @@ map), so no map size makes the look jump.
   fine relief       2     0.50      0.5     turning water on plains
   pole reach       32     0.50      0.5     where 'flatpoles' ends
   strait            8     0.50      0.5     width of the polar strait
+  biome            32     0.50      0.5     regions drawn alike
 
 Most fields are then ranked: each tile's value is replaced by its rank,
 spread evenly over 0..1. A ranked field has a known distribution, so a
@@ -552,6 +554,19 @@ Water tiles take an ocean depth from how far below the shore they are
 (the common smooth_water_depth() then shapes the coasts), and frozen
 ocean in the frozen zone where the ruleset has it.
 
+Biome hints. Each tile also gets a biome hint (tile->biome, saved with
+the game and sent to the clients), for a tileset that has alternatives
+for a terrain (red or yellow desert, pine or broadleaf forest) to pick
+one for a whole region, so that neighbouring tiles agree. Nothing reads
+it yet. The hint is the tile's climate (cold or frozen, temperate,
+tropical) and one of five bands of a field of its own, ranked over the
+map: 1 + 5 x climate + band, so 1 to 15, and 0, which other generators
+leave, means no hint. The field's features are as large as the
+temperature's, so a region is many tiles across, and two deserts of one
+map may differ. The hints are drawn with their own random draws, and
+the random state is put back afterwards: a world is the same with them
+as without.
+
 
 Settings
 --------
@@ -794,4 +809,9 @@ Left for later
   2or3 about one world in five gives a start room for one city: the
   common code's last placing, made after resources, can pick other
   continents than the one it gave when asked.
+- The biome hints read the climate and a field of their own, not the
+  rock (whose features, 3 tiles, are too small for a region) or the
+  continent field (wider than most maps). A hint means only that tiles
+  sharing it belong together; which tiles look alike is the tileset's
+  to say.
 - The constants have not been measured against play.
